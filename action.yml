@@ -1,0 +1,63 @@
+name: Fixloop Agent
+description: Runs a Fixloop investigate or fix task inside your own GitHub Actions runner, using your own Anthropic API key.
+author: Fixloop
+branding:
+  icon: tool
+  color: blue
+
+inputs:
+  task-id:
+    description: Fixloop task ID (passed by the workflow_dispatch input).
+    required: true
+  attempt:
+    description: Attempt number (passed by the workflow_dispatch input).
+    required: true
+  mode:
+    description: "investigate or fix. The Fixloop API re-checks this against the task."
+    required: true
+  api-url:
+    description: Fixloop API base URL, e.g. https://api.example.com
+    required: true
+  anthropic-api-key:
+    description: Your Anthropic API key (store it as a GitHub secret). Never logged.
+    required: true
+  database-url:
+    description: Read-only Postgres URL. Investigate mode only. Fix mode fails if this is set.
+    required: false
+    default: ""
+  github-token:
+    description: Token used to push the fix branch and open the PR. Fix mode only.
+    required: false
+    default: ""
+
+# Composite on purpose: the Claude Agent SDK runs a native Claude Code binary that ships as a
+# per-platform npm package and cannot be bundled into dist/. Step 1 installs exactly the pinned
+# version for this runner's platform; step 2 runs the bundled Action code.
+runs:
+  using: composite
+  steps:
+    - name: Install pinned Claude Code runtime
+      shell: bash
+      run: |
+        set -euo pipefail
+        VERSION="$(cat "$GITHUB_ACTION_PATH/runtime-version.txt")"
+        ARCH="$(node -p 'process.arch')"
+        case "$ARCH" in
+          x64|arm64) ;;
+          *) echo "::error::Unsupported runner architecture: $ARCH"; exit 1 ;;
+        esac
+        npm install --no-save --no-audit --no-fund --ignore-scripts --loglevel=error \
+          --prefix "$GITHUB_ACTION_PATH/runtime" \
+          "@anthropic-ai/claude-agent-sdk-linux-${ARCH}@${VERSION}"
+
+    - name: Run Fixloop task
+      shell: bash
+      run: node "$GITHUB_ACTION_PATH/dist/index.mjs"
+      env:
+        FIXLOOP_TASK_ID: ${{ inputs.task-id }}
+        FIXLOOP_ATTEMPT: ${{ inputs.attempt }}
+        FIXLOOP_MODE: ${{ inputs.mode }}
+        FIXLOOP_API_URL: ${{ inputs.api-url }}
+        FIXLOOP_ANTHROPIC_API_KEY: ${{ inputs.anthropic-api-key }}
+        FIXLOOP_DATABASE_URL: ${{ inputs.database-url }}
+        FIXLOOP_GITHUB_TOKEN: ${{ inputs.github-token }}

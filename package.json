@@ -1,0 +1,43 @@
+{
+  "name": "fixloop-action",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Open-source GitHub Action that runs Fixloop investigate and fix jobs inside the customer's own GitHub Actions runner.",
+  "license": "MIT",
+  "engines": {
+    "node": ">=20.19"
+  },
+  "packageManager": "pnpm@10.34.5",
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ]
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint ."
+  },
+  "dependencies": {
+    "@actions/core": "^3.0.1",
+    "@anthropic-ai/claude-agent-sdk": "^0.3.354",
+    "node-sql-parser": "^5.4.0",
+    "pg": "^8.23.1",
+    "picomatch": "^4.0.7",
+    "yaml": "^2.9.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^24.19.5",
+    "@types/pg": "^8.23.1",
+    "@types/picomatch": "^4.0.3",
+    "esbuild": "^0.28.2",
+    "eslint": "^10.17.0",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.77.0",
+    "vitest": "^4.1.12"
+  }
+}
