@@ -1,0 +1,32 @@
+# dependencies
+node_modules/
+
+# NOTE: dist/ is committed on purpose. GitHub runs the bundled dist/index.js directly.
+
+# TypeScript build scratch
+lib/
+
+# Claude Code runtime installed on the runner at run time
+runtime/
+
+# env and secrets (never commit)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# logs and OS files
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+
+# editor
+.vscode/
+.idea/
+
+# test output
+coverage/
+
+coll.json
