@@ -127,8 +127,10 @@ export async function hideSecretFiles(workspace: string, stash: string): Promise
   }
   return {
     hidden,
+    // Idempotent: fix mode restores before computing the diff, main restores again in finally.
     restore: async () => {
-      for (const [from, to] of moved.reverse()) {
+      while (moved.length) {
+        const [from, to] = moved.pop()!;
         await mkdir(dirname(from), { recursive: true });
         await rename(to, from);
       }

@@ -62044,8 +62044,10 @@ async function hideSecretFiles(workspace, stash) {
   }
   return {
     hidden,
+    // Idempotent: fix mode restores before computing the diff, main restores again in finally.
     restore: async () => {
-      for (const [from, to2] of moved.reverse()) {
+      while (moved.length) {
+        const [from, to2] = moved.pop();
         await mkdir2(dirname(from), { recursive: true });
         await rename2(to2, from);
       }
@@ -98175,6 +98177,291 @@ function fitToSize(result, maxBytes) {
   return { ...r, queries: r.queries.slice(0, 10), files_examined: r.files_examined.slice(0, 10) };
 }
 
+// src/proc.ts
+import { spawn } from "node:child_process";
+function scrubbedEnv(extra = {}) {
+  const keep = ["PATH", "HOME", "LANG", "LC_ALL", "TZ", "TMPDIR", "RUNNER_TEMP", "RUNNER_OS", "RUNNER_ARCH", "JAVA_HOME", "GOPATH", "GOROOT", "PYTHONPATH", "NVM_DIR", "CARGO_HOME", "RUSTUP_HOME"];
+  const env = { CI: "true", GIT_TERMINAL_PROMPT: "0" };
+  for (const k3 of keep) if (process.env[k3]) env[k3] = process.env[k3];
+  return { ...env, ...extra };
+}
+function runCommand(command, args, opts) {
+  const max = opts.maxOutput ?? 64 * 1024;
+  const clean = opts.raw ? (s) => s : redact;
+  return new Promise((resolve3) => {
+    const child = spawn(command, args, { cwd: opts.cwd, env: opts.env ?? scrubbedEnv(), shell: opts.shell ?? false, stdio: ["ignore", "pipe", "pipe"], detached: process.platform !== "win32" });
+    let out = "";
+    const onData = (d) => {
+      out += d.toString("utf8");
+      if (out.length > max * 2) out = out.slice(-max);
+    };
+    child.stdout.on("data", onData);
+    child.stderr.on("data", onData);
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      try {
+        if (!child.pid) child.kill("SIGKILL");
+        else if (process.platform === "win32") spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore" });
+        else process.kill(-child.pid, "SIGKILL");
+      } catch {
+        child.kill("SIGKILL");
+      }
+    }, opts.timeoutMs);
+    child.on("error", (err) => {
+      clearTimeout(timer);
+      resolve3({ code: null, timedOut, output: clean(`${out}
+${err.message}`).slice(-max) });
+    });
+    child.on("close", (code) => {
+      clearTimeout(timer);
+      resolve3({ code, timedOut, output: clean(out).slice(-max) });
+    });
+  });
+}
+async function git2(cwd, args, env, opts = {}) {
+  const r = await runCommand("git", args, { cwd, timeoutMs: 12e4, env: env ?? scrubbedEnv(), ...opts });
+  if (r.code !== 0) throw new Error(`git ${args[0]} failed: ${redact(r.output).slice(-500)}`);
+  return r.output;
+}
+
+// src/git-ops.ts
+async function changedFiles(cwd) {
+  await git2(cwd, ["add", "--all", "--intent-to-add"]);
+  const out = await git2(cwd, ["diff", "--numstat", "--no-renames", "HEAD"]);
+  return out.split("\n").map((l) => l.trim()).filter(Boolean).map((l) => {
+    const [a, d, ...p] = l.split("	");
+    return { path: p.join("	"), additions: a === "-" ? 0 : Number(a), deletions: d === "-" ? 0 : Number(d) };
+  }).filter((f) => f.path);
+}
+async function scanDiffForSecrets(cwd) {
+  const diff = await git2(cwd, ["diff", "--unified=0", "--no-color", "HEAD"], void 0, { raw: true, maxOutput: 32 * 1024 * 1024 });
+  const hits = [];
+  let file2 = "";
+  for (const line of diff.split("\n")) {
+    if (line.startsWith("+++ b/")) file2 = line.slice(6);
+    else if (line.startsWith("+") && !line.startsWith("+++") && redact(line) !== line) hits.push(file2);
+  }
+  return [...new Set(hits)];
+}
+function branchName(taskId, summary2) {
+  const slug = (summary2 ?? "fix").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40).replace(/-+$/, "") || "fix";
+  return `fixloop/${taskId.slice(-8)}-${slug}`;
+}
+function authArgs(token) {
+  const basic = Buffer.from(`x-access-token:${token}`).toString("base64");
+  return ["-c", `http.https://github.com/.extraheader=AUTHORIZATION: basic ${basic}`];
+}
+async function remoteBranchExists(cwd, token, repoFullName, branch) {
+  const out = await git2(cwd, [...authArgs(token), "ls-remote", "--heads", `https://github.com/${repoFullName}.git`, `refs/heads/${branch}`]);
+  return out.trim().length > 0;
+}
+async function uniqueBranch(exists2, base, defaultBranch) {
+  for (let i = 1; i <= 20; i++) {
+    const name = i === 1 ? base : `${base}-${i}`;
+    if (name === defaultBranch) continue;
+    if (!await exists2(name)) return name;
+  }
+  throw new Error("Could not find a free branch name");
+}
+async function commitAndPush(cwd, token, repo, branch, message) {
+  const env = scrubbedEnv({
+    GIT_AUTHOR_NAME: "fixloop[bot]",
+    GIT_AUTHOR_EMAIL: "fixloop-bot@users.noreply.github.com",
+    GIT_COMMITTER_NAME: "fixloop[bot]",
+    GIT_COMMITTER_EMAIL: "fixloop-bot@users.noreply.github.com"
+  });
+  await git2(cwd, ["checkout", "-b", branch], env);
+  await git2(cwd, ["add", "--all"], env);
+  await git2(cwd, ["commit", "--no-verify", "-m", message], env);
+  await git2(cwd, [...authArgs(token), "push", `https://github.com/${repo}.git`, `HEAD:refs/heads/${branch}`], env);
+}
+async function createPullRequest(token, repo, pr2, fetchImpl = fetch) {
+  const res = await fetchImpl(`https://api.github.com/repos/${repo}/pulls`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, accept: "application/vnd.github+json", "x-github-api-version": "2022-11-28", "content-type": "application/json", "user-agent": "fixloop-action" },
+    body: JSON.stringify(pr2),
+    signal: AbortSignal.timeout(3e4)
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.number || !data.html_url) {
+    const hint = res.status === 403 ? " Enable 'Allow GitHub Actions to create and approve pull requests' in the repo settings." : "";
+    throw new Error(`Could not open the pull request (${res.status}): ${redact(data.message ?? "").slice(0, 300)}.${hint}`);
+  }
+  return { number: data.number, url: data.html_url };
+}
+
+// src/tools/test-tool.ts
+var TEST_SERVER_NAME = "fixloop_tests";
+var TEST_TOOL_NAMES = [`mcp__${TEST_SERVER_NAME}__run_tests`];
+var MAX_RUNS = 8;
+var EXCERPT = 4e3;
+var TestRunner = class {
+  constructor(workspace, command, timeoutMs) {
+    this.workspace = workspace;
+    this.command = command;
+    this.timeoutMs = timeoutMs;
+  }
+  workspace;
+  command;
+  timeoutMs;
+  runs = 0;
+  async run() {
+    if (!this.command) return { status: "not_configured", command: null, output_excerpt: null };
+    this.runs += 1;
+    const r = await runCommand(this.command, [], { cwd: this.workspace, timeoutMs: this.timeoutMs, shell: true });
+    const excerpt = r.output.slice(-EXCERPT);
+    if (r.timedOut) return { status: "timed_out", command: this.command, output_excerpt: excerpt };
+    return { status: r.code === 0 ? "passed" : "failed", command: this.command, output_excerpt: excerpt };
+  }
+  server() {
+    return Drt({
+      name: TEST_SERVER_NAME,
+      version: "1.0.0",
+      alwaysLoad: true,
+      tools: [
+        l9("run_tests", "Run the repository's configured test command and return the result (last 4 KB of output).", {}, async () => {
+          if (this.runs >= MAX_RUNS) return { content: [{ type: "text", text: `Test run limit (${MAX_RUNS}) reached. Finish with what you have.` }], isError: true };
+          const r = await this.run();
+          return { content: [{ type: "text", text: `status: ${r.status}
+command: ${r.command ?? "(none configured)"}
+${r.output_excerpt ?? ""}` }] };
+        })
+      ]
+    });
+  }
+};
+
+// src/modes/fix.ts
+var FIX_TOOLS = ["Read", "Glob", "Grep", "Edit", "Write"];
+var DEFAULT_MODEL2 = "claude-opus-5-5";
+var safeJson2 = (v5) => JSON.stringify(v5, null, 1).replace(/</g, "\\u003c");
+function buildFixPrompt(payload, testCommand) {
+  return [
+    "Fix the defect described below with the smallest correct change.",
+    `<task_instructions>
+${safeJson2(payload.instructions)}
+</task_instructions>`,
+    payload.issue ? `<issue>
+${safeJson2({ summary: payload.issue.summary, category: payload.issue.category })}
+</issue>` : "",
+    testCommand ? `Verify with run_tests (runs: ${testCommand}).` : "No test command is configured (.fixloop.yml `test`): you cannot run tests; be careful and say so.",
+    "When done, return the structured summary. Do not commit; the Action does that."
+  ].filter(Boolean).join("\n\n");
+}
+function prBody(payload, summary2, tests, files) {
+  const testLine = tests.status === "passed" ? `\u2705 Tests passed (\`${tests.command}\`)` : tests.status === "not_configured" ? "\u26A0\uFE0F Tests not run: no `test` command in `.fixloop.yml`." : `\u274C Tests ${tests.status.replace("_", " ")} (\`${tests.command}\`)`;
+  return redact(
+    [
+      "## Summary",
+      summary2,
+      "",
+      payload.issue ? `**Issue:** ${payload.issue.summary ?? ""}
+**Fixloop issue:** ${payload.issue.url}` : "",
+      `**Task:** \`${payload.task.id}\``,
+      "",
+      "## Tests",
+      testLine,
+      tests.status !== "passed" && tests.output_excerpt ? `
+<details><summary>Output</summary>
+
+\`\`\`
+${tests.output_excerpt.slice(-3e3)}
+\`\`\`
+</details>` : "",
+      "",
+      "## Files changed",
+      ...files.map((f) => `- \`${f.path}\``),
+      "",
+      "---",
+      "Generated by Fixloop; requires human review."
+    ].filter((l) => l !== void 0).join("\n")
+  ).slice(0, 6e4);
+}
+async function runFix(payload, deps) {
+  const attempt = payload.task.attempt;
+  const g = deps.git ?? { changedFiles, scanDiffForSecrets, uniqueBranch, commitAndPush, createPullRequest };
+  const cfg = deps.config;
+  const fail = (category, summary3) => ({ attempt, outcome: "failed", failure: { category, summary: summary3 } });
+  if (!deps.githubToken) return fail("invalid_input", "github-token is empty. The fix job needs `github-token: ${{ github.token }}`.");
+  if (cfg.install) {
+    deps.reporter.event("progress", `Install: ${cfg.install}`);
+    const r = await runCommand(cfg.install, [], { cwd: deps.workspace, timeoutMs: 10 * 6e4, shell: true });
+    if (r.code !== 0) return fail("internal", `Install failed${r.timedOut ? " (timed out)" : ""}: ${r.output.slice(-1500)}`);
+  }
+  const tests = deps.testRunner ?? new TestRunner(deps.workspace, cfg.test, cfg.test_timeout_minutes * 6e4);
+  const run = await runAgent({
+    workspace: deps.workspace,
+    apiKey: deps.apiKey,
+    systemPrompt: payload.policy,
+    prompt: buildFixPrompt(payload, cfg.test),
+    builtinTools: FIX_TOOLS,
+    mcpServers: cfg.test ? { [TEST_SERVER_NAME]: tests.server() } : void 0,
+    mcpToolNames: cfg.test ? TEST_TOOL_NAMES : [],
+    outputSchema: payload.outputSchema,
+    maxTurns: payload.limits.maxTurns,
+    timeoutMs: Math.max(6e4, payload.limits.timeoutMs - 8 * 6e4),
+    model: cfg.model ?? DEFAULT_MODEL2,
+    guard: deps.guard,
+    onToolUse: (name, input2) => deps.reporter.toolUse(name, input2),
+    queryImpl: deps.queryImpl
+  });
+  await deps.restoreHidden();
+  if (run.kind === "error") {
+    return { attempt, outcome: run.category === "invalid_output" ? "needs_review" : "failed", failure: { category: run.category, summary: run.summary } };
+  }
+  const parsed = fixModelOutput.safeParse(run.structured);
+  const summary2 = redact(parsed.success ? `${parsed.data.summary}
+
+${parsed.data.changed_because}` : "The agent did not return a summary.").slice(0, 4e3);
+  let files;
+  try {
+    files = await g.changedFiles(deps.workspace);
+  } catch (err) {
+    return fail("git_error", redact(err.message).slice(0, 1e3));
+  }
+  const notRun = { status: "not_run", command: cfg.test ?? null, output_excerpt: null };
+  const base = { summary: summary2, files_changed: files.slice(0, 200), pr: null };
+  if (files.length === 0) return { attempt, outcome: "succeeded", result: { ...base, status: "no_change", tests: notRun } };
+  const violations = files.map((f) => f.path).filter((p) => deps.guard.isProtected(p));
+  if (violations.length) {
+    return { attempt, outcome: "succeeded", result: { ...base, status: "scope_violation", tests: notRun, violations: violations.slice(0, 50) } };
+  }
+  const secretHits = await g.scanDiffForSecrets(deps.workspace);
+  if (secretHits.length) {
+    return { attempt, outcome: "succeeded", result: { ...base, status: "failed", summary: `No PR: the change looks like it contains a secret (${secretHits.slice(0, 5).join(", ")}).
+
+${summary2}`.slice(0, 4e3), tests: notRun } };
+  }
+  deps.reporter.event("progress", "Running tests one final time");
+  const finalTests = await tests.run();
+  const draft = finalTests.status !== "passed";
+  try {
+    const exists2 = deps.branchExists ?? ((name) => remoteBranchExists(deps.workspace, deps.githubToken, payload.repository.fullName, name));
+    const branch = await g.uniqueBranch(exists2, branchName(payload.task.id, payload.issue?.summary), payload.repository.defaultBranch);
+    const title = `Fixloop: ${(payload.issue?.summary ?? "automated fix").slice(0, 80)}`;
+    await g.commitAndPush(deps.workspace, deps.githubToken, payload.repository.fullName, branch, `${title}
+
+Fixloop task ${payload.task.id}`);
+    const pr2 = await g.createPullRequest(deps.githubToken, payload.repository.fullName, {
+      title,
+      body: prBody(payload, summary2, finalTests, files),
+      head: branch,
+      base: payload.task.baseBranch,
+      draft
+    });
+    deps.reporter.event("progress", `Opened ${draft ? "draft " : ""}PR #${pr2.number}`);
+    return {
+      attempt,
+      outcome: "succeeded",
+      result: { ...base, status: draft && finalTests.status === "failed" ? "tests_failed" : "pr_opened", tests: finalTests, pr: { number: pr2.number, url: pr2.url, branch, draft } }
+    };
+  } catch (err) {
+    const message = redact(err.message).slice(0, 1500);
+    return fail(/pull request/.test(message) ? "pr_failed" : "git_error", message);
+  }
+}
+
 // src/repo-config.ts
 var import_yaml = __toESM(require_dist2(), 1);
 import { readFile } from "node:fs/promises";
@@ -98288,7 +98575,15 @@ async function defaultRunTask(payload, ctx) {
       case "connection_test":
         return await runConnectionTest(payload, { workspace, apiKey: inputs.anthropicApiKey, databaseUrl: inputs.databaseUrl, config: config2, guard });
       case "fix":
-        return { attempt, outcome: "failed", failure: { category: "internal", summary: "Fix mode is not available in this version of the Action." } };
+        return await runFix(payload, {
+          workspace,
+          apiKey: inputs.anthropicApiKey,
+          githubToken: inputs.githubToken,
+          config: config2,
+          guard,
+          reporter,
+          restoreHidden: hidden.restore
+        });
     }
   } finally {
     await hidden.restore();

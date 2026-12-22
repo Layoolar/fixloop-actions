@@ -32,7 +32,10 @@ share_query_results: false
 ## What protects your code and data
 
 - **No Fixloop secret in your repo.** The job proves who it is with GitHub OIDC; Fixloop checks the repo ID, owner ID, event and workflow file, then issues a 45-minute token for that one task.
-- **Locked-down agent.** Investigate: `Read`, `Glob`, `Grep` + two SQL tools. No shell, no web, no edits.
+- **Locked-down agent.** Investigate: `Read`, `Glob`, `Grep` + two SQL tools. No shell, no web, no edits. Fix: `Read`, `Glob`, `Grep`, `Edit`, `Write` + one `run_tests` tool that runs only your configured `test` command (8 runs max). No shell, no web.
+- **Fix jobs check the change before pushing.** No PR if nothing changed, if a protected path was touched (`.github/`, `.fixloop.yml`, `.env*`, keys, Dockerfiles, Terraform/k8s/Helm, your `protected_paths`), or if an added line looks like a secret. Tests run once more at the end; if they fail, the PR is opened as a **draft**. The PR goes to a new `fixloop/…` branch, never your default branch, and is never merged by Fixloop.
+- **Install and tests get a clean environment.** No Anthropic key, no GitHub token, no DB URL. The GitHub token is used only for the final `git push` and the PR call, passed per command (it is never written to `.git/config`).
+- **GitHub setting needed for fix jobs:** Settings → Actions → General → "Allow GitHub Actions to create and approve pull requests".
 - **Path guard.** The agent can't read outside the checkout, `.git`, `.env*`, keys or credential files. Secret-looking files are moved out of the checkout for the duration of the run, so even content search can't surface them.
 - **SQL, five layers.** (1) A parser accepts one plain `SELECT` / `WITH … SELECT` on allowed tables, with no side-effect functions. (2) Every query runs in `BEGIN READ ONLY` with a statement timeout, over Postgres's single-statement protocol. (3) Row limit. (4) Password, token, key, card and configured columns are redacted. (5) Your read-only DB user.
 - **Evidence is checked.** SQL evidence must name a query that ran in this job; code evidence must name a real file. Anything else is downgraded to a hypothesis.
@@ -50,7 +53,7 @@ share_query_results: false
 | `hooks.PreToolUse` | path guard, `onFailure: "block"` | A hook deny applies in every permission mode; a crashing hook blocks the call |
 | `env` | PATH, HOME, TMPDIR, the Anthropic key, a fresh `CLAUDE_CONFIG_DIR`, telemetry off | Replaces the whole environment: no GitHub token or DB URL reaches the agent process |
 | `outputFormat` | JSON schema from Fixloop | Result arrives in `structured_output` and is validated again |
-| `maxTurns`, timeout | from the task (investigate: 30 turns, 17 minutes) | Bounded cost and time |
+| `maxTurns`, timeout | from the task (investigate: 30 turns, 17 minutes; fix: 60 turns) | Bounded cost and time |
 | `persistSession` | `false` | No transcript left on the runner |
 | `pathToClaudeCodeExecutable` | the pinned runtime installed by `action.yml` | Runtime matches the bundled SDK |
 

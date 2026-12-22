@@ -6,6 +6,7 @@ import { hideSecretFiles, PathGuard } from "./guards/paths.js";
 import { InputError, readInputs, type Inputs } from "./inputs.js";
 import { runConnectionTest } from "./modes/connection-test.js";
 import { runInvestigate } from "./modes/investigate.js";
+import { runFix } from "./modes/fix.js";
 import { PRODUCT } from "./product.js";
 import { redact } from "./redact.js";
 import { BUILTIN_PROTECTED_PATHS, loadRepoConfig, RepoConfigError } from "./repo-config.js";
@@ -49,7 +50,15 @@ async function defaultRunTask(payload: TaskPayload, ctx: TaskContext): Promise<R
       case "connection_test":
         return await runConnectionTest(payload, { workspace, apiKey: inputs.anthropicApiKey, databaseUrl: inputs.databaseUrl, config, guard });
       case "fix":
-        return { attempt, outcome: "failed", failure: { category: "internal", summary: "Fix mode is not available in this version of the Action." } };
+        return await runFix(payload, {
+          workspace,
+          apiKey: inputs.anthropicApiKey,
+          githubToken: inputs.githubToken,
+          config,
+          guard,
+          reporter,
+          restoreHidden: hidden.restore,
+        });
     }
   } finally {
     await hidden.restore();
