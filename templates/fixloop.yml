@@ -1,0 +1,78 @@
+# Fixloop workflow. Copy to .github/workflows/fixloop.yml in each connected repository.
+# Fixloop starts it with workflow_dispatch; it never runs on push or pull_request.
+#
+# Before use, replace:
+#   <FIXLOOP_ACTION_REF>  the Fixloop Action pinned to a full commit SHA, e.g. fixloop/fixloop-action@<sha>
+#   <FIXLOOP_API_URL>     the Fixloop API URL shown on your Setup page
+#
+# Secrets (Settings -> Secrets and variables -> Actions):
+#   ANTHROPIC_API_KEY      your Anthropic key (an organization secret works for every repo)
+#   FIXLOOP_DATABASE_URL   read-only Postgres URL, in the investigation-home repo only
+name: Fixloop
+run-name: Fixloop ${{ inputs.mode }} ${{ inputs.task_id }}
+on:
+  workflow_dispatch:
+    inputs:
+      task_id:
+        description: Fixloop task ID
+        required: true
+        type: string
+      attempt:
+        description: Attempt number
+        required: true
+        type: string
+      mode:
+        description: investigate or fix
+        required: true
+        type: choice
+        options: [investigate, fix]
+
+# No permissions by default; each job asks only for what it needs.
+permissions: {}
+
+concurrency:
+  group: fixloop-${{ inputs.task_id }}
+  cancel-in-progress: false
+
+jobs:
+  investigate:
+    if: inputs.mode == 'investigate'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: <FIXLOOP_ACTION_REF>
+        with:
+          task-id: ${{ inputs.task_id }}
+          attempt: ${{ inputs.attempt }}
+          mode: investigate
+          api-url: <FIXLOOP_API_URL>
+          anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
+          database-url: ${{ secrets.FIXLOOP_DATABASE_URL }}
+
+  fix:
+    if: inputs.mode == 'fix'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      pull-requests: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: <FIXLOOP_ACTION_REF>
+        with:
+          task-id: ${{ inputs.task_id }}
+          attempt: ${{ inputs.attempt }}
+          mode: fix
+          api-url: <FIXLOOP_API_URL>
+          anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
+          github-token: ${{ github.token }}

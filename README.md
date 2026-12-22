@@ -5,18 +5,67 @@ Open-source GitHub Action that runs Fixloop (working name) jobs **inside your ow
 - **Investigate** jobs read your code and run read-only SQL against your database. They have no shell and cannot edit files.
 - **Fix** jobs edit code, run your configured test command and open a pull request. They never receive your database URL.
 
-Fixloop's servers never receive your source code, your database password or your Anthropic key. See the customer docs for exactly what is sent back.
+Fixloop's servers never receive your source code, your database password or your Anthropic key. What goes back: the diagnosis, the draft reply, the SQL text with row counts (rows only if you set `share_query_results: true`) and the list of files read.
 
-This README will hold the full setup guide once the Action is implemented (Checklist Phase 6).
+## Setup
+
+1. Copy [`templates/fixloop.yml`](templates/fixloop.yml) to `.github/workflows/fixloop.yml`. Replace `<FIXLOOP_ACTION_REF>` (this Action, pinned to a commit SHA) and `<FIXLOOP_API_URL>`.
+2. Add secrets: `ANTHROPIC_API_KEY` (an org secret works for every repo), and `FIXLOOP_DATABASE_URL` in the investigation-home repo only. Use a **read-only** database user.
+3. Optional: add `.fixloop.yml` to the repo root.
+
+```yaml
+version: 1
+model: claude-opus-5-5        # optional
+install: npm ci               # fix jobs: runs before the agent
+test: npm test                # fix jobs: the only command they may run
+test_timeout_minutes: 10
+protected_paths: ["src/billing/**"]   # added to the built-in list
+database:
+  schemas: [public]
+  allowed_tables: []          # empty = every table in the schemas
+  redact_columns: ["users.email", "*.api_key"]
+  row_limit: 50
+  statement_timeout_ms: 5000
+share_query_results: false
+```
+
+## What protects your code and data
+
+- **No Fixloop secret in your repo.** The job proves who it is with GitHub OIDC; Fixloop checks the repo ID, owner ID, event and workflow file, then issues a 45-minute token for that one task.
+- **Locked-down agent.** Investigate: `Read`, `Glob`, `Grep` + two SQL tools. No shell, no web, no edits.
+- **Path guard.** The agent can't read outside the checkout, `.git`, `.env*`, keys or credential files. Secret-looking files are moved out of the checkout for the duration of the run, so even content search can't surface them.
+- **SQL, five layers.** (1) A parser accepts one plain `SELECT` / `WITH … SELECT` on allowed tables, with no side-effect functions. (2) Every query runs in `BEGIN READ ONLY` with a statement timeout, over Postgres's single-statement protocol. (3) Row limit. (4) Password, token, key, card and configured columns are redacted. (5) Your read-only DB user.
+- **Evidence is checked.** SQL evidence must name a query that ran in this job; code evidence must name a real file. Anything else is downgraded to a hypothesis.
+- **Redaction** of known secret shapes and of your own secret values on everything sent back.
+
+## Agent SDK settings (verified against `@anthropic-ai/claude-agent-sdk` 0.3.354)
+
+| Option | Value | Why |
+|---|---|---|
+| `settingSources` | `[]` | Never load `.claude/settings*.json` or `CLAUDE.md` from the repo or runner: they can define hooks that run shell commands |
+| `tools` | exact list per mode | Only these built-in tools exist for the agent |
+| `allowedTools` | same list + `mcp__fixloop__*` | Run without approval |
+| `disallowedTools` | Bash, WebFetch, WebSearch, Task, Agent, … | Belt and braces |
+| `permissionMode` | `dontAsk` | Anything not pre-approved is denied |
+| `hooks.PreToolUse` | path guard, `onFailure: "block"` | A hook deny applies in every permission mode; a crashing hook blocks the call |
+| `env` | PATH, HOME, TMPDIR, the Anthropic key, a fresh `CLAUDE_CONFIG_DIR`, telemetry off | Replaces the whole environment: no GitHub token or DB URL reaches the agent process |
+| `outputFormat` | JSON schema from Fixloop | Result arrives in `structured_output` and is validated again |
+| `maxTurns`, timeout | from the task (investigate: 30 turns, 17 minutes) | Bounded cost and time |
+| `persistSession` | `false` | No transcript left on the runner |
+| `pathToClaudeCodeExecutable` | the pinned runtime installed by `action.yml` | Runtime matches the bundled SDK |
+
+Smoke-tested by starting the real runtime with these options (it reported an invalid key correctly).
 
 ## Development
 
 ```bash
 pnpm install
-pnpm test
+pnpm test        # set FIXLOOP_TEST_PG_URL to a throwaway Postgres DB to run the database tests
 pnpm typecheck
 pnpm lint
-pnpm build        # writes dist/index.mjs (committed)
+pnpm build       # writes dist/index.mjs (committed)
 ```
 
 Why a composite action: the Claude Agent SDK runs a native Claude Code binary shipped as a per-platform npm package. That binary can't be bundled, so `action.yml` installs the exact version pinned in `runtime-version.txt`, then runs `dist/index.mjs`. `pnpm build` fails if the pin and the bundled SDK version differ.
+
+The task contract is copied from `fixloop-api/src/tasks/contract.ts` into `src/contract.ts`. Change both together.

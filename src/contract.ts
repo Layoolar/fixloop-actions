@@ -1,0 +1,102 @@
+import { z } from "zod";
+
+// Copy of the API contract (fixloop-api/src/tasks/contract.ts). Change both together and bump
+// CONTRACT_VERSION. The API validates everything again; these shapes are for the Action's own checks.
+export const CONTRACT_VERSION = 1;
+
+export const taskPayloadSchema = z.object({
+  contractVersion: z.number(),
+  task: z.object({
+    id: z.string(),
+    type: z.enum(["investigate", "fix", "connection_test"]),
+    mode: z.enum(["investigate", "fix"]),
+    attempt: z.number(),
+    baseBranch: z.string(),
+  }),
+  repository: z.object({ fullName: z.string(), defaultBranch: z.string() }),
+  otherRepositories: z.array(z.object({ fullName: z.string(), description: z.string().nullable() })).default([]),
+  issue: z
+    .object({
+      id: z.string(),
+      url: z.string(),
+      summary: z.string().nullable(),
+      category: z.string().nullable(),
+      severity: z.string().nullable(),
+    })
+    .nullable(),
+  conversation: z
+    .object({
+      untrusted: z.literal(true),
+      source: z.string(),
+      endUser: z.object({ name: z.string().nullable(), ref: z.string().nullable() }),
+      messages: z.array(z.object({ direction: z.string(), text: z.string(), sentAt: z.string() })),
+    })
+    .nullable(),
+  instructions: z.record(z.string(), z.unknown()),
+  policy: z.string(),
+  outputSchema: z.record(z.string(), z.unknown()).nullable(),
+  limits: z.object({
+    maxTurns: z.number().int().positive(),
+    timeoutMs: z.number().int().positive(),
+    draftReplyChars: z.number().int().positive(),
+    resultBytes: z.number().int().positive(),
+    eventChars: z.number().int().positive(),
+  }),
+});
+export type TaskPayload = z.infer<typeof taskPayloadSchema>;
+
+/** What the model must return in investigate mode (the API sends the same shape as JSON schema). */
+export const investigationModelOutput = z.object({
+  status: z.enum(["answered", "needs_more_info", "insufficient_evidence", "needs_code_change"]),
+  diagnosis: z.string().max(6000),
+  facts: z
+    .array(
+      z.object({
+        statement: z.string().max(1500),
+        evidence: z.array(z.object({ type: z.enum(["sql", "code"]), ref: z.string().max(500) })).max(10),
+      }),
+    )
+    .max(25),
+  hypotheses: z.array(z.string().max(1500)).max(15),
+  draft_reply: z.string(),
+  confidence: z.number().min(0).max(1),
+  suggested_next_step: z.string().max(800),
+  suggested_fix_repo: z.string().max(200).nullable(),
+  identity_verified: z.boolean(),
+});
+export type InvestigationModelOutput = z.infer<typeof investigationModelOutput>;
+
+export const fixModelOutput = z.object({
+  summary: z.string(),
+  changed_because: z.string(),
+  risks: z.array(z.string()),
+  confident: z.boolean(),
+});
+
+export type FailureCategory =
+  | "invalid_input"
+  | "auth_failed"
+  | "model_auth_failed"
+  | "model_error"
+  | "database_error"
+  | "timeout"
+  | "max_turns"
+  | "budget_exceeded"
+  | "invalid_output"
+  | "scope_violation"
+  | "git_error"
+  | "pr_failed"
+  | "internal";
+
+export interface QueryRecord {
+  id: string;
+  sql: string;
+  row_count: number;
+  duration_ms: number;
+  error?: string | null;
+  rows?: Array<Record<string, unknown>>;
+}
+
+export type ResultBody =
+  | { attempt: number; outcome: "succeeded"; result: unknown }
+  | { attempt: number; outcome: "failed" | "needs_review"; failure: { category: FailureCategory; summary: string } };

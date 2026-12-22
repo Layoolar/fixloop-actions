@@ -49,11 +49,13 @@ runs:
         npm install --no-save --no-audit --no-fund --ignore-scripts --loglevel=error \
           --prefix "$GITHUB_ACTION_PATH/runtime" \
           "@anthropic-ai/claude-agent-sdk-linux-${ARCH}@${VERSION}"
+        chmod +x "$GITHUB_ACTION_PATH/runtime/node_modules/@anthropic-ai/claude-agent-sdk-linux-${ARCH}/claude"
 
     - name: Run Fixloop task
       shell: bash
       run: node "$GITHUB_ACTION_PATH/dist/index.mjs"
       env:
+        FIXLOOP_ACTION_ENTRY: "1"
         FIXLOOP_TASK_ID: ${{ inputs.task-id }}
         FIXLOOP_ATTEMPT: ${{ inputs.attempt }}
         FIXLOOP_MODE: ${{ inputs.mode }}
