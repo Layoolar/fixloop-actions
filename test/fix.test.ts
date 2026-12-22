@@ -80,6 +80,24 @@ describe("fix mode", () => {
     expect((res as { result: { files_changed: unknown[] } }).result.files_changed).toEqual([{ path: "src/calc.js", additions: 1, deletions: 1 }]);
   });
 
+  it("secrets in the agent summary or test output never reach the PR body or the result", async () => {
+    const leak = "sk-ant-api03-LEAKEDLEAKEDLEAKEDLEAKED";
+    const leaky = { ...summary, summary: `Fixed it; key was ${leak}` };
+    const { d, prs } = deps({
+      testStatus: "failed",
+      queryImpl: fakeQuery([
+        (() => {
+          writeFileSync(join(ws, "src", "calc.js"), "export const add = (a, b) => a + b;\n");
+          return success(leaky);
+        })(),
+      ]),
+    });
+    d.testRunner = { run: async () => ({ status: "failed", command: "npm test", output_excerpt: `ANTHROPIC_API_KEY=${leak}` }), server: () => ({}) } as unknown as TestRunner;
+    const res = await runFix(fixPayload(), d);
+    expect(prs[0]?.body).not.toContain(leak);
+    expect(JSON.stringify(res)).not.toContain(leak);
+  });
+
   it("failed tests -> draft PR with tests_failed", async () => {
     const { d, prs } = deps({ testStatus: "failed", queryImpl: agentThatWrites({ "src/calc.js": "x\n" }) });
     const res = await runFix(fixPayload(), d);

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { FixloopApi } from "../src/api.js";
 import { main } from "../src/main.js";
+import { addSecret } from "../src/redact.js";
 import { payload } from "./fakes.js";
 
 const env = {
@@ -34,6 +35,23 @@ function fakeApi(opts: { exchangeStatus?: number; failFirstResult?: boolean } = 
   }) as unknown as typeof fetch;
   return { api: new FixloopApi({ baseUrl: env.FIXLOOP_API_URL, fetchImpl, backoffMs: 1 }), calls };
 }
+
+describe("api client", () => {
+  it("redacts every string in the result before it leaves the runner, including registered secrets", async () => {
+    const { api, calls } = fakeApi();
+    addSecret("customer-db-password-xyz");
+    await api.exchange("oidc", { taskId: "t", attempt: 1, mode: "fix" });
+    await api.postResult("t", {
+      attempt: 1,
+      outcome: "succeeded",
+      result: { summary: "uses sk-ant-api03-SECRETSECRETSECRETSECRET", tests: { output_excerpt: "pw customer-db-password-xyz" }, pr: { url: "https://github.com/a/b/pull/1" } },
+    });
+    const sent = JSON.stringify(calls.find((c) => c.path.endsWith("/result"))!.body);
+    expect(sent).not.toContain("SECRETSECRET");
+    expect(sent).not.toContain("customer-db-password-xyz");
+    expect(sent).toContain("https://github.com/a/b/pull/1");
+  });
+});
 
 describe("main", () => {
   it("exchanges, fetches, runs and posts the result with the job token", async () => {

@@ -28,6 +28,16 @@ export function redact(text: string): string {
   return out;
 }
 
+/** Redacts every string inside a JSON value, keeping its shape. */
+export function redactDeep<T>(value: T): T {
+  if (typeof value === "string") return redact(value) as T;
+  if (Array.isArray(value)) return value.map((v) => redactDeep(v)) as T;
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([k, v]) => [k, redactDeep(v)])) as T;
+  }
+  return value;
+}
+
 export function redactAndBound(text: string, maxChars: number): string {
   const r = redact(text);
   return r.length > maxChars ? `${r.slice(0, maxChars)}…[truncated]` : r;

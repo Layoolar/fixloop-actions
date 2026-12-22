@@ -1,5 +1,5 @@
 import { taskPayloadSchema, type ResultBody, type TaskPayload } from "./contract.js";
-import { redactAndBound } from "./redact.js";
+import { redactAndBound, redactDeep } from "./redact.js";
 
 // Talks to the Fixloop API (Plan §6, §8.4). Bounded retries on network errors, 429 and 5xx only;
 // a 4xx is an answer, not a glitch.
@@ -103,6 +103,8 @@ export class FixloopApi {
   }
 
   async postResult(taskId: string, body: ResultBody): Promise<{ duplicate: boolean }> {
-    return this.call("POST", `/api/agent/tasks/${encodeURIComponent(taskId)}/result`, this.requireToken(), body);
+    // Last gate before anything leaves the runner: every string in the result is redacted,
+    // including the customer's own registered secret values (addSecret).
+    return this.call("POST", `/api/agent/tasks/${encodeURIComponent(taskId)}/result`, this.requireToken(), redactDeep(body));
   }
 }

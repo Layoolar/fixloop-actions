@@ -61787,9 +61787,11 @@ var taskPayloadSchema = external_exports.object({
   instructions: external_exports.record(external_exports.string(), external_exports.unknown()),
   policy: external_exports.string(),
   outputSchema: external_exports.record(external_exports.string(), external_exports.unknown()).nullable(),
+  // Hard ceilings set here, in the customer's runner: even a compromised Fixloop server
+  // can't make a job run longer or spend more turns than this.
   limits: external_exports.object({
-    maxTurns: external_exports.number().int().positive(),
-    timeoutMs: external_exports.number().int().positive(),
+    maxTurns: external_exports.number().int().positive().transform((n) => Math.min(n, 80)),
+    timeoutMs: external_exports.number().int().positive().transform((n) => Math.min(n, 40 * 6e4)),
     draftReplyChars: external_exports.number().int().positive(),
     resultBytes: external_exports.number().int().positive(),
     eventChars: external_exports.number().int().positive()
@@ -61840,6 +61842,14 @@ function redact(text2) {
   for (const s of exact) out = out.split(s).join("[REDACTED]");
   for (const [re2, replacement] of PATTERNS) out = out.replace(re2, replacement);
   return out;
+}
+function redactDeep(value) {
+  if (typeof value === "string") return redact(value);
+  if (Array.isArray(value)) return value.map((v5) => redactDeep(v5));
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value).map(([k3, v5]) => [k3, redactDeep(v5)]));
+  }
+  return value;
 }
 function redactAndBound(text2, maxChars) {
   const r = redact(text2);
@@ -61931,7 +61941,7 @@ var FixloopApi = class {
     });
   }
   async postResult(taskId, body) {
-    return this.call("POST", `/api/agent/tasks/${encodeURIComponent(taskId)}/result`, this.requireToken(), body);
+    return this.call("POST", `/api/agent/tasks/${encodeURIComponent(taskId)}/result`, this.requireToken(), redactDeep(body));
   }
 };
 
@@ -98434,7 +98444,7 @@ ${parsed.data.changed_because}` : "The agent did not return a summary.").slice(0
 ${summary2}`.slice(0, 4e3), tests: notRun } };
   }
   deps.reporter.event("progress", "Running tests one final time");
-  const finalTests = await tests.run();
+  const finalTests = redactDeep(await tests.run());
   const draft = finalTests.status !== "passed";
   try {
     const exists2 = deps.branchExists ?? ((name) => remoteBranchExists(deps.workspace, deps.githubToken, payload.repository.fullName, name));

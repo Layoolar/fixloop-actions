@@ -35,9 +35,11 @@ export const taskPayloadSchema = z.object({
   instructions: z.record(z.string(), z.unknown()),
   policy: z.string(),
   outputSchema: z.record(z.string(), z.unknown()).nullable(),
+  // Hard ceilings set here, in the customer's runner: even a compromised Fixloop server
+  // can't make a job run longer or spend more turns than this.
   limits: z.object({
-    maxTurns: z.number().int().positive(),
-    timeoutMs: z.number().int().positive(),
+    maxTurns: z.number().int().positive().transform((n) => Math.min(n, 80)),
+    timeoutMs: z.number().int().positive().transform((n) => Math.min(n, 40 * 60_000)),
     draftReplyChars: z.number().int().positive(),
     resultBytes: z.number().int().positive(),
     eventChars: z.number().int().positive(),

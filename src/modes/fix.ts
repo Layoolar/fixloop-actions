@@ -3,7 +3,7 @@ import { fixModelOutput, type ResultBody, type TaskPayload } from "../contract.j
 import { branchName, changedFiles, commitAndPush, createPullRequest, remoteBranchExists, scanDiffForSecrets, uniqueBranch } from "../git-ops.js";
 import type { PathGuard } from "../guards/paths.js";
 import { runCommand } from "../proc.js";
-import { redact } from "../redact.js";
+import { redact, redactDeep } from "../redact.js";
 import type { Reporter } from "../reporter.js";
 import type { RepoConfig } from "../repo-config.js";
 import { TEST_SERVER_NAME, TEST_TOOL_NAMES, TestRunner, type TestOutcome } from "../tools/test-tool.js";
@@ -133,7 +133,7 @@ export async function runFix(payload: TaskPayload, deps: FixDeps): Promise<Resul
   }
 
   deps.reporter.event("progress", "Running tests one final time");
-  const finalTests = await tests.run();
+  const finalTests = redactDeep(await tests.run());
   const draft = finalTests.status !== "passed";
 
   try {
