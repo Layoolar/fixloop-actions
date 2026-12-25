@@ -1,5 +1,5 @@
 name: Fixloop Agent
-description: Runs a Fixloop investigate or fix task inside your own GitHub Actions runner, using your own Anthropic API key.
+description: Runs a Fixloop investigate or fix task inside your own GitHub Actions runner, using your own Anthropic API key or Claude subscription.
 author: Fixloop
 branding:
   icon: tool
@@ -19,8 +19,13 @@ inputs:
     description: Fixloop API base URL, e.g. https://api.example.com
     required: true
   anthropic-api-key:
-    description: Your Anthropic API key (store it as a GitHub secret). Never logged.
-    required: true
+    description: Your Anthropic API key (store it as a GitHub secret). Give this or claude-code-oauth-token. Never logged.
+    required: false
+    default: ""
+  claude-code-oauth-token:
+    description: "Use your Claude subscription (Pro, Max, Team or Enterprise) instead of an API key: a token from `claude setup-token`, stored as a GitHub secret. Wins if both are set. Never logged."
+    required: false
+    default: ""
   database-url:
     description: Read-only Postgres URL. Investigate mode only. Fix mode fails if this is set.
     required: false
@@ -61,5 +66,6 @@ runs:
         FIXLOOP_MODE: ${{ inputs.mode }}
         FIXLOOP_API_URL: ${{ inputs.api-url }}
         FIXLOOP_ANTHROPIC_API_KEY: ${{ inputs.anthropic-api-key }}
+        FIXLOOP_CLAUDE_CODE_OAUTH_TOKEN: ${{ inputs.claude-code-oauth-token }}
         FIXLOOP_DATABASE_URL: ${{ inputs.database-url }}
         FIXLOOP_GITHUB_TOKEN: ${{ inputs.github-token }}

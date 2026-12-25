@@ -1,8 +1,12 @@
 import * as core from "@actions/core";
 import { z } from "zod";
+import type { ModelAuth } from "./agent.js";
 import { addSecret } from "./redact.js";
 
 // Inputs arrive as FIXLOOP_* env vars set by action.yml. No input accepts shell commands.
+
+const MISSING_AUTH =
+  "no Claude credential: add the ANTHROPIC_API_KEY secret (API key) or the CLAUDE_CODE_OAUTH_TOKEN secret (Claude subscription, from `claude setup-token`)";
 
 const schema = z
   .object({
@@ -14,13 +18,17 @@ const schema = z
       .url()
       .refine((u) => u.startsWith("https://") || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?/.test(u), "must be https")
       .transform((u) => u.replace(/\/+$/, "")),
-    FIXLOOP_ANTHROPIC_API_KEY: z.string().min(1, "anthropic-api-key is empty: add the ANTHROPIC_API_KEY secret"),
+    FIXLOOP_ANTHROPIC_API_KEY: z.string().default("").transform((s) => s.trim()),
+    FIXLOOP_CLAUDE_CODE_OAUTH_TOKEN: z.string().default("").transform((s) => s.trim()),
     FIXLOOP_DATABASE_URL: z.string().default(""),
     FIXLOOP_GITHUB_TOKEN: z.string().default(""),
   })
   .superRefine((v, ctx) => {
     if (v.FIXLOOP_MODE === "fix" && v.FIXLOOP_DATABASE_URL) {
       ctx.addIssue({ code: "custom", path: ["database-url"], message: "must not be set in fix mode (fix jobs never get database access)" });
+    }
+    if (!v.FIXLOOP_ANTHROPIC_API_KEY && !v.FIXLOOP_CLAUDE_CODE_OAUTH_TOKEN) {
+      ctx.addIssue({ code: "custom", path: ["claude credential"], message: MISSING_AUTH });
     }
   });
 
@@ -29,17 +37,19 @@ export interface Inputs {
   attempt: number;
   mode: "investigate" | "fix";
   apiUrl: string;
-  anthropicApiKey: string;
+  modelAuth: ModelAuth;
   databaseUrl: string;
   githubToken: string;
 }
 
 export class InputError extends Error {}
 
+const SECRET_INPUTS = ["FIXLOOP_ANTHROPIC_API_KEY", "FIXLOOP_CLAUDE_CODE_OAUTH_TOKEN", "FIXLOOP_DATABASE_URL", "FIXLOOP_GITHUB_TOKEN"] as const;
+
 export function readInputs(env: NodeJS.ProcessEnv = process.env): Inputs {
   // Mask before validating, so even an error path can't print them.
-  for (const k of ["FIXLOOP_ANTHROPIC_API_KEY", "FIXLOOP_DATABASE_URL", "FIXLOOP_GITHUB_TOKEN"] as const) {
-    const v = env[k];
+  for (const k of SECRET_INPUTS) {
+    const v = env[k]?.trim();
     if (v) {
       core.setSecret(v);
       addSecret(v);
@@ -51,12 +61,16 @@ export function readInputs(env: NodeJS.ProcessEnv = process.env): Inputs {
     throw new InputError(`Invalid inputs: ${problems.join("; ")}`);
   }
   const v = parsed.data;
+  // A subscription token is an explicit opt-in, so it wins when an org-wide API key secret also exists.
+  const modelAuth: ModelAuth = v.FIXLOOP_CLAUDE_CODE_OAUTH_TOKEN
+    ? { kind: "subscription_token", value: v.FIXLOOP_CLAUDE_CODE_OAUTH_TOKEN }
+    : { kind: "api_key", value: v.FIXLOOP_ANTHROPIC_API_KEY };
   return {
     taskId: v.FIXLOOP_TASK_ID,
     attempt: v.FIXLOOP_ATTEMPT,
     mode: v.FIXLOOP_MODE,
     apiUrl: v.FIXLOOP_API_URL,
-    anthropicApiKey: v.FIXLOOP_ANTHROPIC_API_KEY,
+    modelAuth,
     databaseUrl: v.FIXLOOP_DATABASE_URL,
     githubToken: v.FIXLOOP_GITHUB_TOKEN,
   };

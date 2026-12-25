@@ -49,7 +49,7 @@ function deps(over: Partial<FixDeps> & { testStatus?: "passed" | "failed" } = {}
   const prs: Array<{ draft: boolean; body: string; head: string }> = [];
   const d: FixDeps = {
     workspace: ws,
-    apiKey: "k",
+    auth: { kind: "api_key", value: "k" },
     githubToken: "ghs_testtoken",
     config: repoConfigSchema.parse({ test: "npm test" }),
     guard: new PathGuard(ws, { writeProtected: BUILTIN_PROTECTED_PATHS }),

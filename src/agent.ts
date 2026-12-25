@@ -20,9 +20,21 @@ import { PRODUCT } from "./product.js";
 /** Never available to the agent, in any mode. */
 export const DISALLOWED_TOOLS = ["Bash", "BashOutput", "KillShell", "WebFetch", "WebSearch", "Task", "Agent", "NotebookEdit", "Skill", "SlashCommand"];
 
+/**
+ * How the customer pays for the model: their own Anthropic API key, or their own Claude
+ * subscription (Pro, Max, Team or Enterprise) through a token from `claude setup-token`.
+ * Either way the value comes from the customer's GitHub secret and only reaches Claude Code.
+ */
+export type ModelAuth = { kind: "api_key"; value: string } | { kind: "subscription_token"; value: string };
+
+/** The one environment variable Claude Code reads for this credential. */
+export function modelAuthEnv(auth: ModelAuth): Record<string, string> {
+  return auth.kind === "api_key" ? { ANTHROPIC_API_KEY: auth.value } : { CLAUDE_CODE_OAUTH_TOKEN: auth.value };
+}
+
 export interface AgentRunOptions {
   workspace: string;
-  apiKey: string;
+  auth: ModelAuth;
   systemPrompt: string;
   prompt: string;
   /** Exact built-in tool list, e.g. ["Read", "Glob", "Grep"]. */
@@ -93,9 +105,15 @@ function categorize(result: SDKResultMessage): AgentRunResult {
   }
 }
 
-function modelErrorCategory(message: string): { category: FailureCategory; summary: string } {
-  if (/401|authentication|invalid x-api-key|invalid api key|api key/i.test(message)) {
-    return { category: "model_auth_failed", summary: "The Anthropic API rejected the key. Check the ANTHROPIC_API_KEY secret." };
+const AUTH_FAILED_SUMMARY =
+  "Anthropic rejected the credential. Check the ANTHROPIC_API_KEY secret, or the CLAUDE_CODE_OAUTH_TOKEN secret if you use a Claude subscription (tokens from `claude setup-token` last one year).";
+
+export function modelErrorCategory(message: string): { category: FailureCategory; summary: string } {
+  if (/401|authentication|invalid x-api-key|invalid api key|api key|oauth token|token (has )?expired|please run \/login|not logged in/i.test(message)) {
+    return { category: "model_auth_failed", summary: AUTH_FAILED_SUMMARY };
+  }
+  if (/usage limit|limit reached|out of extra usage/i.test(message)) {
+    return { category: "model_error", summary: `Claude hit a usage limit (on a subscription, the limit of the person who made the token). Retry after it resets. (${message.slice(0, 300)})` };
   }
   return { category: "model_error", summary: `The agent run failed: ${message || "unknown error"}` };
 }
@@ -121,7 +139,7 @@ export async function runAgent(opts: AgentRunOptions, filesRead: Set<string> = n
       PATH: process.env.PATH,
       HOME: process.env.HOME,
       TMPDIR: process.env.RUNNER_TEMP ?? tmpdir(),
-      ANTHROPIC_API_KEY: opts.apiKey,
+      ...modelAuthEnv(opts.auth),
       CLAUDE_CONFIG_DIR: mkdtempSync(join(process.env.RUNNER_TEMP ?? tmpdir(), "fixloop-claude-")),
       CLAUDE_AGENT_SDK_CLIENT_APP: `${PRODUCT.slug}-action/0.1.0`,
       CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",

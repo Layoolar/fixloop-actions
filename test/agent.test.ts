@@ -18,7 +18,7 @@ afterAll(() => rmSync(ws, { recursive: true, force: true }));
 
 const base = (over: Partial<AgentRunOptions> = {}): AgentRunOptions => ({
   workspace: ws,
-  apiKey: "sk-ant-test-123456",
+  auth: { kind: "api_key", value: "sk-ant-test-123456" },
   systemPrompt: "policy",
   prompt: "do it",
   builtinTools: ["Read", "Glob", "Grep"],
@@ -69,6 +69,28 @@ describe("runAgent options", () => {
     );
     expect(res).toMatchObject({ kind: "error", category: "model_auth_failed" });
     expect(JSON.stringify(res)).not.toContain("abcdefghijklmnop");
+  });
+
+  it("a Claude subscription token reaches Claude Code as CLAUDE_CODE_OAUTH_TOKEN, and no API key is set", async () => {
+    const seen: { options?: Options } = {};
+    await runAgent(base({ auth: { kind: "subscription_token", value: "sk-ant-oat01-test-token-123456" }, queryImpl: fakeQuery([success({ ok: true })], seen) }));
+    const env = seen.options!.env as Record<string, string | undefined>;
+    expect(env.CLAUDE_CODE_OAUTH_TOKEN).toBe("sk-ant-oat01-test-token-123456");
+    expect(env).not.toHaveProperty("ANTHROPIC_API_KEY");
+  });
+
+  it("recognizes a rejected or expired subscription token and a usage limit", async () => {
+    const run = (msg: string) =>
+      runAgent(base({ queryImpl: fakeQuery([{ type: "result", subtype: "error_during_execution", errors: [msg] } as unknown as SDKMessage]) }));
+    const expired = await run("OAuth token has expired. Please run /login sk-ant-oat01-abcdefghijklmnop");
+    expect(expired).toMatchObject({ kind: "error", category: "model_auth_failed" });
+    expect(JSON.stringify(expired)).toContain("CLAUDE_CODE_OAUTH_TOKEN");
+    expect(JSON.stringify(expired)).not.toContain("abcdefghijklmnop");
+    expect(await run("Claude usage limit reached. Your limit will reset at 5pm")).toMatchObject({
+      kind: "error",
+      category: "model_error",
+      summary: expect.stringMatching(/usage limit/),
+    });
   });
 
   it("reports tool uses from assistant messages", async () => {

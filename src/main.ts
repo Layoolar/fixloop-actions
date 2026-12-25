@@ -46,13 +46,13 @@ async function defaultRunTask(payload: TaskPayload, ctx: TaskContext): Promise<R
   try {
     switch (payload.task.type) {
       case "investigate":
-        return await runInvestigate(payload, { workspace, apiKey: inputs.anthropicApiKey, databaseUrl: inputs.databaseUrl, config, guard, reporter });
+        return await runInvestigate(payload, { workspace, auth: inputs.modelAuth, databaseUrl: inputs.databaseUrl, config, guard, reporter });
       case "connection_test":
-        return await runConnectionTest(payload, { workspace, apiKey: inputs.anthropicApiKey, databaseUrl: inputs.databaseUrl, config, guard });
+        return await runConnectionTest(payload, { workspace, auth: inputs.modelAuth, databaseUrl: inputs.databaseUrl, config, guard });
       case "fix":
         return await runFix(payload, {
           workspace,
-          apiKey: inputs.anthropicApiKey,
+          auth: inputs.modelAuth,
           githubToken: inputs.githubToken,
           config,
           guard,

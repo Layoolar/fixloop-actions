@@ -1,16 +1,21 @@
 # Fixloop Action
 
-Open-source GitHub Action that runs Fixloop (working name) jobs **inside your own GitHub Actions runner**, using **your own Anthropic API key**.
+Open-source GitHub Action that runs Fixloop (working name) jobs **inside your own GitHub Actions runner**, using **your own Anthropic API key or your own Claude subscription** (Pro, Max, Team or Enterprise).
 
 - **Investigate** jobs read your code and run read-only SQL against your database. They have no shell and cannot edit files.
 - **Fix** jobs edit code, run your configured test command and open a pull request. They never receive your database URL.
 
-Fixloop's servers never receive your source code, your database password or your Anthropic key. What goes back: the diagnosis, the draft reply, the SQL text with row counts (rows only if you set `share_query_results: true`) and the list of files read.
+Fixloop's servers never receive your source code, your database password, your Anthropic key or your Claude token. What goes back: the diagnosis, the draft reply, the SQL text with row counts (rows only if you set `share_query_results: true`) and the list of files read.
 
 ## Setup
 
 1. Copy [`templates/fixloop.yml`](templates/fixloop.yml) to `.github/workflows/fixloop.yml`. Replace `<FIXLOOP_ACTION_REF>` (this Action, pinned to a commit SHA) and `<FIXLOOP_API_URL>`.
-2. Add secrets: `ANTHROPIC_API_KEY` (an org secret works for every repo), and `FIXLOOP_DATABASE_URL` in the investigation-home repo only. Use a **read-only** database user.
+2. Add secrets:
+   - Claude, one of:
+     - `CLAUDE_CODE_OAUTH_TOKEN`: use your Claude subscription. Run `claude setup-token` on your machine (needs Pro, Max, Team or Enterprise) and paste the token. It lasts one year, and runs count against the usage limits of the person who made it.
+     - `ANTHROPIC_API_KEY`: an API key, billed per use. An org secret works for every repo.
+     - If both are set, the subscription token is used.
+   - `FIXLOOP_DATABASE_URL` in the investigation-home repo only. Use a **read-only** database user.
 3. Optional: add `.fixloop.yml` to the repo root.
 
 ```yaml
@@ -34,7 +39,7 @@ share_query_results: false
 - **No Fixloop secret in your repo.** The job proves who it is with GitHub OIDC; Fixloop checks the repo ID, owner ID, event and workflow file, then issues a 45-minute token for that one task.
 - **Locked-down agent.** Investigate: `Read`, `Glob`, `Grep` + two SQL tools. No shell, no web, no edits. Fix: `Read`, `Glob`, `Grep`, `Edit`, `Write` + one `run_tests` tool that runs only your configured `test` command (8 runs max). No shell, no web.
 - **Fix jobs check the change before pushing.** No PR if nothing changed, if a protected path was touched (`.github/`, `.fixloop.yml`, `.env*`, keys, Dockerfiles, Terraform/k8s/Helm, your `protected_paths`), or if an added line looks like a secret. Tests run once more at the end; if they fail, the PR is opened as a **draft**. The PR goes to a new `fixloop/…` branch, never your default branch, and is never merged by Fixloop.
-- **Install and tests get a clean environment.** No Anthropic key, no GitHub token, no DB URL. The GitHub token is used only for the final `git push` and the PR call, passed per command (it is never written to `.git/config`).
+- **Install and tests get a clean environment.** No Anthropic key or Claude token, no GitHub token, no DB URL. The GitHub token is used only for the final `git push` and the PR call, passed per command (it is never written to `.git/config`).
 - **GitHub setting needed for fix jobs:** Settings → Actions → General → "Allow GitHub Actions to create and approve pull requests".
 - **Path guard.** The agent can't read outside the checkout, `.git`, `.env*`, keys or credential files. Secret-looking files are moved out of the checkout for the duration of the run, so even content search can't surface them.
 - **SQL, five layers.** (1) A parser accepts one plain `SELECT` / `WITH … SELECT` on allowed tables, with no side-effect functions. (2) Every query runs in `BEGIN READ ONLY` with a statement timeout, over Postgres's single-statement protocol. (3) Row limit. (4) Password, token, key, card and configured columns are redacted. (5) Your read-only DB user.
@@ -51,7 +56,7 @@ share_query_results: false
 | `disallowedTools` | Bash, WebFetch, WebSearch, Task, Agent, … | Belt and braces |
 | `permissionMode` | `dontAsk` | Anything not pre-approved is denied |
 | `hooks.PreToolUse` | path guard, `onFailure: "block"` | A hook deny applies in every permission mode; a crashing hook blocks the call |
-| `env` | PATH, HOME, TMPDIR, the Anthropic key, a fresh `CLAUDE_CONFIG_DIR`, telemetry off | Replaces the whole environment: no GitHub token or DB URL reaches the agent process |
+| `env` | PATH, HOME, TMPDIR, the Anthropic key or Claude subscription token (only one), a fresh `CLAUDE_CONFIG_DIR`, telemetry off | Replaces the whole environment: no GitHub token or DB URL reaches the agent process |
 | `outputFormat` | JSON schema from Fixloop | Result arrives in `structured_output` and is validated again |
 | `maxTurns`, timeout | from the task (investigate: 30 turns, 17 minutes; fix: 60 turns) | Bounded cost and time |
 | `persistSession` | `false` | No transcript left on the runner |

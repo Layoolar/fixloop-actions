@@ -1,4 +1,4 @@
-import { runAgent, type AgentRunOptions } from "../agent.js";
+import { runAgent, type AgentRunOptions, type ModelAuth } from "../agent.js";
 import { fixModelOutput, type ResultBody, type TaskPayload } from "../contract.js";
 import { branchName, changedFiles, commitAndPush, createPullRequest, remoteBranchExists, scanDiffForSecrets, uniqueBranch } from "../git-ops.js";
 import type { PathGuard } from "../guards/paths.js";
@@ -14,7 +14,7 @@ const safeJson = (v: unknown) => JSON.stringify(v, null, 1).replace(/</g, "\\u00
 
 export interface FixDeps {
   workspace: string;
-  apiKey: string;
+  auth: ModelAuth;
   githubToken: string;
   config: RepoConfig;
   guard: PathGuard;
@@ -92,7 +92,7 @@ export async function runFix(payload: TaskPayload, deps: FixDeps): Promise<Resul
   const tests = deps.testRunner ?? new TestRunner(deps.workspace, cfg.test, cfg.test_timeout_minutes * 60_000);
   const run = await runAgent({
     workspace: deps.workspace,
-    apiKey: deps.apiKey,
+    auth: deps.auth,
     systemPrompt: payload.policy,
     prompt: buildFixPrompt(payload, cfg.test),
     builtinTools: FIX_TOOLS,

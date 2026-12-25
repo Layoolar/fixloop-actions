@@ -62083,24 +62083,30 @@ function toolPaths(toolName, input2) {
 }
 
 // src/inputs.ts
+var MISSING_AUTH = "no Claude credential: add the ANTHROPIC_API_KEY secret (API key) or the CLAUDE_CODE_OAUTH_TOKEN secret (Claude subscription, from `claude setup-token`)";
 var schema = external_exports.object({
   FIXLOOP_TASK_ID: external_exports.string().regex(/^[a-z0-9]{10,40}$/, "must be a Fixloop task id"),
   FIXLOOP_ATTEMPT: external_exports.coerce.number().int().positive(),
   FIXLOOP_MODE: external_exports.enum(["investigate", "fix"]),
   FIXLOOP_API_URL: external_exports.string().url().refine((u) => u.startsWith("https://") || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?/.test(u), "must be https").transform((u) => u.replace(/\/+$/, "")),
-  FIXLOOP_ANTHROPIC_API_KEY: external_exports.string().min(1, "anthropic-api-key is empty: add the ANTHROPIC_API_KEY secret"),
+  FIXLOOP_ANTHROPIC_API_KEY: external_exports.string().default("").transform((s) => s.trim()),
+  FIXLOOP_CLAUDE_CODE_OAUTH_TOKEN: external_exports.string().default("").transform((s) => s.trim()),
   FIXLOOP_DATABASE_URL: external_exports.string().default(""),
   FIXLOOP_GITHUB_TOKEN: external_exports.string().default("")
 }).superRefine((v5, ctx) => {
   if (v5.FIXLOOP_MODE === "fix" && v5.FIXLOOP_DATABASE_URL) {
     ctx.addIssue({ code: "custom", path: ["database-url"], message: "must not be set in fix mode (fix jobs never get database access)" });
   }
+  if (!v5.FIXLOOP_ANTHROPIC_API_KEY && !v5.FIXLOOP_CLAUDE_CODE_OAUTH_TOKEN) {
+    ctx.addIssue({ code: "custom", path: ["claude credential"], message: MISSING_AUTH });
+  }
 });
 var InputError = class extends Error {
 };
+var SECRET_INPUTS = ["FIXLOOP_ANTHROPIC_API_KEY", "FIXLOOP_CLAUDE_CODE_OAUTH_TOKEN", "FIXLOOP_DATABASE_URL", "FIXLOOP_GITHUB_TOKEN"];
 function readInputs(env = process.env) {
-  for (const k3 of ["FIXLOOP_ANTHROPIC_API_KEY", "FIXLOOP_DATABASE_URL", "FIXLOOP_GITHUB_TOKEN"]) {
-    const v10 = env[k3];
+  for (const k3 of SECRET_INPUTS) {
+    const v10 = env[k3]?.trim();
     if (v10) {
       setSecret(v10);
       addSecret(v10);
@@ -62112,12 +62118,13 @@ function readInputs(env = process.env) {
     throw new InputError(`Invalid inputs: ${problems.join("; ")}`);
   }
   const v5 = parsed.data;
+  const modelAuth = v5.FIXLOOP_CLAUDE_CODE_OAUTH_TOKEN ? { kind: "subscription_token", value: v5.FIXLOOP_CLAUDE_CODE_OAUTH_TOKEN } : { kind: "api_key", value: v5.FIXLOOP_ANTHROPIC_API_KEY };
   return {
     taskId: v5.FIXLOOP_TASK_ID,
     attempt: v5.FIXLOOP_ATTEMPT,
     mode: v5.FIXLOOP_MODE,
     apiUrl: v5.FIXLOOP_API_URL,
-    anthropicApiKey: v5.FIXLOOP_ANTHROPIC_API_KEY,
+    modelAuth,
     databaseUrl: v5.FIXLOOP_DATABASE_URL,
     githubToken: v5.FIXLOOP_GITHUB_TOKEN
   };
@@ -97571,6 +97578,9 @@ var PRODUCT = {
 
 // src/agent.ts
 var DISALLOWED_TOOLS = ["Bash", "BashOutput", "KillShell", "WebFetch", "WebSearch", "Task", "Agent", "NotebookEdit", "Skill", "SlashCommand"];
+function modelAuthEnv(auth) {
+  return auth.kind === "api_key" ? { ANTHROPIC_API_KEY: auth.value } : { CLAUDE_CODE_OAUTH_TOKEN: auth.value };
+}
 function runtimeExecutable() {
   const base = process.env.GITHUB_ACTION_PATH;
   if (!base) return void 0;
@@ -97615,9 +97625,13 @@ function categorize(result) {
       return { kind: "error", ...modelErrorCategory(errors) };
   }
 }
+var AUTH_FAILED_SUMMARY = "Anthropic rejected the credential. Check the ANTHROPIC_API_KEY secret, or the CLAUDE_CODE_OAUTH_TOKEN secret if you use a Claude subscription (tokens from `claude setup-token` last one year).";
 function modelErrorCategory(message) {
-  if (/401|authentication|invalid x-api-key|invalid api key|api key/i.test(message)) {
-    return { category: "model_auth_failed", summary: "The Anthropic API rejected the key. Check the ANTHROPIC_API_KEY secret." };
+  if (/401|authentication|invalid x-api-key|invalid api key|api key|oauth token|token (has )?expired|please run \/login|not logged in/i.test(message)) {
+    return { category: "model_auth_failed", summary: AUTH_FAILED_SUMMARY };
+  }
+  if (/usage limit|limit reached|out of extra usage/i.test(message)) {
+    return { category: "model_error", summary: `Claude hit a usage limit (on a subscription, the limit of the person who made the token). Retry after it resets. (${message.slice(0, 300)})` };
   }
   return { category: "model_error", summary: `The agent run failed: ${message || "unknown error"}` };
 }
@@ -97641,7 +97655,7 @@ async function runAgent(opts, filesRead = /* @__PURE__ */ new Set()) {
       PATH: process.env.PATH,
       HOME: process.env.HOME,
       TMPDIR: process.env.RUNNER_TEMP ?? tmpdir(),
-      ANTHROPIC_API_KEY: opts.apiKey,
+      ...modelAuthEnv(opts.auth),
       CLAUDE_CONFIG_DIR: mkdtempSync(join2(process.env.RUNNER_TEMP ?? tmpdir(), "fixloop-claude-")),
       CLAUDE_AGENT_SDK_CLIENT_APP: `${PRODUCT.slug}-action/0.1.0`,
       CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
@@ -97821,7 +97835,7 @@ async function runConnectionTest(payload, deps) {
   ];
   const run = await runAgent({
     workspace: deps.workspace,
-    apiKey: deps.apiKey,
+    auth: deps.auth,
     systemPrompt: payload.policy,
     prompt: "Connection test.",
     builtinTools: [],
@@ -98129,7 +98143,7 @@ async function runInvestigate(payload, deps) {
     const run = await runAgent(
       {
         workspace: deps.workspace,
-        apiKey: deps.apiKey,
+        auth: deps.auth,
         systemPrompt: payload.policy,
         prompt: buildInvestigatePrompt(payload, Boolean(toolbox)),
         builtinTools: INVESTIGATE_TOOLS,
@@ -98402,7 +98416,7 @@ async function runFix(payload, deps) {
   const tests = deps.testRunner ?? new TestRunner(deps.workspace, cfg.test, cfg.test_timeout_minutes * 6e4);
   const run = await runAgent({
     workspace: deps.workspace,
-    apiKey: deps.apiKey,
+    auth: deps.auth,
     systemPrompt: payload.policy,
     prompt: buildFixPrompt(payload, cfg.test),
     builtinTools: FIX_TOOLS,
@@ -98581,13 +98595,13 @@ async function defaultRunTask(payload, ctx) {
   try {
     switch (payload.task.type) {
       case "investigate":
-        return await runInvestigate(payload, { workspace, apiKey: inputs.anthropicApiKey, databaseUrl: inputs.databaseUrl, config: config2, guard, reporter });
+        return await runInvestigate(payload, { workspace, auth: inputs.modelAuth, databaseUrl: inputs.databaseUrl, config: config2, guard, reporter });
       case "connection_test":
-        return await runConnectionTest(payload, { workspace, apiKey: inputs.anthropicApiKey, databaseUrl: inputs.databaseUrl, config: config2, guard });
+        return await runConnectionTest(payload, { workspace, auth: inputs.modelAuth, databaseUrl: inputs.databaseUrl, config: config2, guard });
       case "fix":
         return await runFix(payload, {
           workspace,
-          apiKey: inputs.anthropicApiKey,
+          auth: inputs.modelAuth,
           githubToken: inputs.githubToken,
           config: config2,
           guard,

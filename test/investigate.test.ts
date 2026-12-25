@@ -94,7 +94,7 @@ describe("runInvestigate", () => {
     const seen: { prompt?: string } = {};
     const res = await runInvestigate(payload(), {
       workspace: ws,
-      apiKey: "sk-ant-test-123456",
+      auth: { kind: "api_key", value: "sk-ant-test-123456" },
       databaseUrl: "",
       config: cfg,
       guard: new PathGuard(ws),
@@ -118,7 +118,7 @@ describe("runInvestigate", () => {
   it("invalid model output -> needs_review", async () => {
     const res = await runInvestigate(payload(), {
       workspace: ws,
-      apiKey: "k",
+      auth: { kind: "api_key", value: "k" },
       databaseUrl: "",
       config: cfg,
       guard: new PathGuard(ws),
@@ -131,7 +131,7 @@ describe("runInvestigate", () => {
   it("agent errors map to failures", async () => {
     const res = await runInvestigate(payload(), {
       workspace: ws,
-      apiKey: "k",
+      auth: { kind: "api_key", value: "k" },
       databaseUrl: "",
       config: cfg,
       guard: new PathGuard(ws),
@@ -146,7 +146,7 @@ describe("runInvestigate", () => {
     db.failConnect = true;
     const res = await runInvestigate(payload(), {
       workspace: ws,
-      apiKey: "k",
+      auth: { kind: "api_key", value: "k" },
       databaseUrl: "postgres://ro:topsecret@db:5432/app",
       config: cfg,
       guard: new PathGuard(ws),

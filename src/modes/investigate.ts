@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { runAgent, type AgentRunOptions } from "../agent.js";
+import { runAgent, type AgentRunOptions, type ModelAuth } from "../agent.js";
 import { investigationModelOutput, type QueryRecord, type ResultBody, type TaskPayload } from "../contract.js";
 import type { PathGuard } from "../guards/paths.js";
 import { redact } from "../redact.js";
@@ -77,7 +77,7 @@ export function enforceEvidence(
 
 export interface InvestigateDeps {
   workspace: string;
-  apiKey: string;
+  auth: ModelAuth;
   databaseUrl: string;
   config: RepoConfig;
   guard: PathGuard;
@@ -118,7 +118,7 @@ export async function runInvestigate(payload: TaskPayload, deps: InvestigateDeps
     const run = await runAgent(
       {
         workspace: deps.workspace,
-        apiKey: deps.apiKey,
+        auth: deps.auth,
         systemPrompt: payload.policy,
         prompt: buildInvestigatePrompt(payload, Boolean(toolbox)),
         builtinTools: INVESTIGATE_TOOLS,

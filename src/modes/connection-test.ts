@@ -1,4 +1,4 @@
-import { runAgent, type AgentRunOptions } from "../agent.js";
+import { runAgent, type AgentRunOptions, type ModelAuth } from "../agent.js";
 import type { ResultBody, TaskPayload } from "../contract.js";
 import type { PathGuard } from "../guards/paths.js";
 import { redact } from "../redact.js";
@@ -7,7 +7,7 @@ import { ReadOnlyDb } from "../sql/database.js";
 
 export interface ConnectionTestDeps {
   workspace: string;
-  apiKey: string;
+  auth: ModelAuth;
   databaseUrl: string;
   config: RepoConfig;
   guard: PathGuard;
@@ -27,7 +27,7 @@ export async function runConnectionTest(payload: TaskPayload, deps: ConnectionTe
 
   const run = await runAgent({
     workspace: deps.workspace,
-    apiKey: deps.apiKey,
+    auth: deps.auth,
     systemPrompt: payload.policy,
     prompt: "Connection test.",
     builtinTools: [],
