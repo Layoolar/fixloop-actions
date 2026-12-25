@@ -97578,8 +97578,13 @@ var PRODUCT = {
 
 // src/agent.ts
 var DISALLOWED_TOOLS = ["Bash", "BashOutput", "KillShell", "WebFetch", "WebSearch", "Task", "Agent", "NotebookEdit", "Skill", "SlashCommand"];
+var STRUCTURED_OUTPUT_TOOL = "StructuredOutput";
 function modelAuthEnv(auth) {
   return auth.kind === "api_key" ? { ANTHROPIC_API_KEY: auth.value } : { CLAUDE_CODE_OAUTH_TOKEN: auth.value };
+}
+function claudeOutputSchema(schema2) {
+  const { $schema: _drop, ...rest } = schema2;
+  return rest;
 }
 function runtimeExecutable() {
   const base = process.env.GITHUB_ACTION_PATH;
@@ -97639,17 +97644,18 @@ async function runAgent(opts, filesRead = /* @__PURE__ */ new Set()) {
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), opts.timeoutMs);
   const mcpToolNames = opts.mcpToolNames ?? [];
+  const passTools = opts.outputSchema ? [...mcpToolNames, STRUCTURED_OUTPUT_TOOL] : mcpToolNames;
   const stderrTail = [];
   const options = {
     cwd: opts.workspace,
     systemPrompt: opts.systemPrompt,
     tools: opts.builtinTools,
-    allowedTools: [...opts.builtinTools, ...mcpToolNames],
+    allowedTools: [...opts.builtinTools, ...passTools],
     disallowedTools: DISALLOWED_TOOLS.filter((t) => !opts.builtinTools.includes(t)),
     permissionMode: "dontAsk",
     // Mandatory: never load .claude/settings*.json or CLAUDE.md from the (untrusted) repo or the runner.
     settingSources: [],
-    hooks: { PreToolUse: [{ hooks: [makeGuardHook(opts.guard, mcpToolNames, filesRead)], onFailure: "block" }] },
+    hooks: { PreToolUse: [{ hooks: [makeGuardHook(opts.guard, passTools, filesRead)], onFailure: "block" }] },
     // Replaces the subprocess environment entirely: no GitHub token, no DB URL, no runner secrets.
     env: {
       PATH: process.env.PATH,
@@ -97662,7 +97668,7 @@ async function runAgent(opts, filesRead = /* @__PURE__ */ new Set()) {
       DISABLE_AUTOUPDATER: "1"
     },
     mcpServers: opts.mcpServers,
-    ...opts.outputSchema ? { outputFormat: { type: "json_schema", schema: opts.outputSchema } } : {},
+    ...opts.outputSchema ? { outputFormat: { type: "json_schema", schema: claudeOutputSchema(opts.outputSchema) } } : {},
     maxTurns: opts.maxTurns,
     ...opts.maxBudgetUsd ? { maxBudgetUsd: opts.maxBudgetUsd } : {},
     persistSession: false,

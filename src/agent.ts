@@ -20,6 +20,9 @@ import { PRODUCT } from "./product.js";
 /** Never available to the agent, in any mode. */
 export const DISALLOWED_TOOLS = ["Bash", "BashOutput", "KillShell", "WebFetch", "WebSearch", "Task", "Agent", "NotebookEdit", "Skill", "SlashCommand"];
 
+/** Claude Code's built-in tool for returning the JSON answer when an output schema is set. Touches no files. */
+export const STRUCTURED_OUTPUT_TOOL = "StructuredOutput";
+
 /**
  * How the customer pays for the model: their own Anthropic API key, or their own Claude
  * subscription (Pro, Max, Team or Enterprise) through a token from `claude setup-token`.
@@ -30,6 +33,12 @@ export type ModelAuth = { kind: "api_key"; value: string } | { kind: "subscripti
 /** The one environment variable Claude Code reads for this credential. */
 export function modelAuthEnv(auth: ModelAuth): Record<string, string> {
   return auth.kind === "api_key" ? { ANTHROPIC_API_KEY: auth.value } : { CLAUDE_CODE_OAUTH_TOKEN: auth.value };
+}
+
+/** Claude Code rejects schemas that name a draft it does not know (e.g. 2020-12), so the tag is dropped. */
+export function claudeOutputSchema(schema: Record<string, unknown>): Record<string, unknown> {
+  const { $schema: _drop, ...rest } = schema;
+  return rest;
 }
 
 export interface AgentRunOptions {
@@ -122,18 +131,20 @@ export async function runAgent(opts: AgentRunOptions, filesRead: Set<string> = n
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), opts.timeoutMs);
   const mcpToolNames = opts.mcpToolNames ?? [];
+  // Tools the guard lets through without path checks: our MCP tools, plus the answer tool when one is expected.
+  const passTools = opts.outputSchema ? [...mcpToolNames, STRUCTURED_OUTPUT_TOOL] : mcpToolNames;
   const stderrTail: string[] = [];
 
   const options: Options = {
     cwd: opts.workspace,
     systemPrompt: opts.systemPrompt,
     tools: opts.builtinTools,
-    allowedTools: [...opts.builtinTools, ...mcpToolNames],
+    allowedTools: [...opts.builtinTools, ...passTools],
     disallowedTools: DISALLOWED_TOOLS.filter((t) => !opts.builtinTools.includes(t)),
     permissionMode: "dontAsk",
     // Mandatory: never load .claude/settings*.json or CLAUDE.md from the (untrusted) repo or the runner.
     settingSources: [],
-    hooks: { PreToolUse: [{ hooks: [makeGuardHook(opts.guard, mcpToolNames, filesRead)], onFailure: "block" }] },
+    hooks: { PreToolUse: [{ hooks: [makeGuardHook(opts.guard, passTools, filesRead)], onFailure: "block" }] },
     // Replaces the subprocess environment entirely: no GitHub token, no DB URL, no runner secrets.
     env: {
       PATH: process.env.PATH,
@@ -146,7 +157,7 @@ export async function runAgent(opts: AgentRunOptions, filesRead: Set<string> = n
       DISABLE_AUTOUPDATER: "1",
     },
     mcpServers: opts.mcpServers,
-    ...(opts.outputSchema ? { outputFormat: { type: "json_schema" as const, schema: opts.outputSchema } } : {}),
+    ...(opts.outputSchema ? { outputFormat: { type: "json_schema" as const, schema: claudeOutputSchema(opts.outputSchema) } } : {}),
     maxTurns: opts.maxTurns,
     ...(opts.maxBudgetUsd ? { maxBudgetUsd: opts.maxBudgetUsd } : {}),
     persistSession: false,

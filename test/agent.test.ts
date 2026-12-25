@@ -40,7 +40,7 @@ describe("runAgent options", () => {
     expect(o.settingSources).toEqual([]);
     expect(o.permissionMode).toBe("dontAsk");
     expect(o.tools).toEqual(["Read", "Glob", "Grep"]);
-    expect(o.allowedTools).toEqual(["Read", "Glob", "Grep"]);
+    expect(o.allowedTools).toEqual(["Read", "Glob", "Grep", "StructuredOutput"]);
     expect(o.disallowedTools).toEqual(expect.arrayContaining(["Bash", "WebFetch", "WebSearch", "Task"]));
     expect(o.persistSession).toBe(false);
     expect(o.outputFormat).toEqual({ type: "json_schema", schema: { type: "object" } });
@@ -93,6 +93,26 @@ describe("runAgent options", () => {
     });
   });
 
+  it("lets the StructuredOutput answer tool through only when an output schema is set", async () => {
+    const decide = async (outputSchema: Record<string, unknown> | null) => {
+      const seen: { options?: Options } = {};
+      await runAgent(base({ outputSchema, queryImpl: fakeQuery([success({})], seen) }));
+      const hook = seen.options!.hooks!.PreToolUse![0]!.hooks[0]!;
+      const out = (await hook(
+        { hook_event_name: "PreToolUse", tool_name: "StructuredOutput", tool_input: { status: "answered" }, tool_use_id: "t", session_id: "s", transcript_path: "", cwd: ws } as PreToolUseHookInput,
+        "t",
+        { signal: new AbortController().signal },
+      )) as { hookSpecificOutput?: { permissionDecision?: string } };
+      return { decision: out.hookSpecificOutput?.permissionDecision ?? "pass", allowed: seen.options!.allowedTools };
+    };
+    const withSchema = await decide({ type: "object" });
+    expect(withSchema.decision).toBe("pass");
+    expect(withSchema.allowed).toContain("StructuredOutput");
+    const without = await decide(null);
+    expect(without.decision).toBe("deny");
+    expect(without.allowed).not.toContain("StructuredOutput");
+  });
+
   it("reports tool uses from assistant messages", async () => {
     const uses: string[] = [];
     await runAgent(
@@ -141,5 +161,12 @@ describe("guard hook", () => {
 
   it("allows the registered MCP tools", async () => {
     expect((await call("mcp__fixloop__sql_query", { sql: "select 1" }, ["mcp__fixloop__sql_query"])).decision).toBe("pass");
+  });
+});
+
+describe("output schema", () => {
+  it("drops a $schema tag Claude Code cannot load", async () => {
+    const { claudeOutputSchema } = await import("../src/agent.js");
+    expect(claudeOutputSchema({ $schema: "https://json-schema.org/draft/2020-12/schema", type: "object" })).toEqual({ type: "object" });
   });
 });
