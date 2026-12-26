@@ -49,6 +49,19 @@ describe("prompt", () => {
     expect(p).toContain("acme/web");
     expect(p).toContain("4000 characters");
   });
+
+  it("keeps each message's sender and the reporter's sharing rule", async () => {
+    const { taskPayloadSchema } = await import("../src/contract.js");
+    const base = payload();
+    const parsed = taskPayloadSchema.parse({
+      ...base,
+      instructions: { kind: "investigate", reporter: { trust: "client_staff", sharing: "Share only data for client Acme" } },
+      conversation: { ...base.conversation!, messages: [{ direction: "inbound", text: "Where is order 1042?", sentAt: "2026-12-26T00:00:00Z", from: { name: "Tobi", ref: "7" } }] },
+    });
+    const p = buildInvestigatePrompt(parsed, true);
+    expect(p).toContain('"name": "Tobi"');
+    expect(p).toContain("Share only data for client Acme");
+  });
 });
 
 describe("SqlToolbox", () => {

@@ -29,7 +29,15 @@ export const taskPayloadSchema = z.object({
       untrusted: z.literal(true),
       source: z.string(),
       endUser: z.object({ name: z.string().nullable(), ref: z.string().nullable() }),
-      messages: z.array(z.object({ direction: z.string(), text: z.string(), sentAt: z.string() })),
+      // "from" names the sender of each message (several people write in a group chat).
+      messages: z.array(
+        z.object({
+          direction: z.string(),
+          text: z.string(),
+          sentAt: z.string(),
+          from: z.object({ name: z.string().nullable(), ref: z.string().nullable() }).nullable().optional(),
+        }),
+      ),
     })
     .nullable(),
   instructions: z.record(z.string(), z.unknown()),
