@@ -128,6 +128,22 @@ describe("runInvestigate", () => {
     expect(seen.prompt).toContain("No database is configured");
   });
 
+  it("passes who-is-this candidates and the held reply through, redacted and capped", async () => {
+    const identity = {
+      candidates: [1, 2, 3, 4].map((n) => ({ customer_ref: `cus_${n}`, name: n === 1 ? "Ada Demo" : null, reason: "owns order 1234" })),
+      draft_if_verified: "Hi Ada, order 1234 shipped. Key sk-ant-abcdefghijklmnop",
+    };
+    const run = (out: Record<string, unknown>) =>
+      runInvestigate(payload(), { workspace: ws, auth: { kind: "api_key", value: "sk-ant-test-123456" }, databaseUrl: "", config: cfg, guard: new PathGuard(ws), reporter, queryImpl: fakeQuery([success(out)]) });
+    const res = (await run({ ...goodOutput, identity })) as { result: { identity: { candidates: unknown[]; draft_if_verified: string } } };
+    expect(res.result.identity.candidates).toHaveLength(3);
+    expect(res.result.identity.draft_if_verified).toMatch(/^Hi Ada, order 1234 shipped/);
+    expect(res.result.identity.draft_if_verified).not.toContain("abcdefghijklmnop");
+    // Missing (older API) or empty: null.
+    expect(((await run(goodOutput)) as { result: { identity: unknown } }).result.identity).toBeNull();
+    expect(((await run({ ...goodOutput, identity: { candidates: [], draft_if_verified: "x" } })) as { result: { identity: unknown } }).result.identity).toBeNull();
+  });
+
   it("invalid model output -> needs_review", async () => {
     const res = await runInvestigate(payload(), {
       workspace: ws,

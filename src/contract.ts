@@ -73,6 +73,15 @@ export const investigationModelOutput = z.object({
   suggested_next_step: z.string().max(800),
   suggested_fix_repo: z.string().max(200).nullable(),
   identity_verified: z.boolean(),
+  // Who the reporter probably is, and the reply to send once a support agent confirms it.
+  // Optional, so an older API's schema (without it) still validates.
+  identity: z
+    .object({
+      candidates: z.array(z.object({ customer_ref: z.string().max(200), name: z.string().max(200).nullable(), reason: z.string().max(500) })).max(10),
+      draft_if_verified: z.string().nullable(),
+    })
+    .nullable()
+    .optional(),
 });
 export type InvestigationModelOutput = z.infer<typeof investigationModelOutput>;
 

@@ -159,6 +159,12 @@ export async function runInvestigate(payload: TaskPayload, deps: InvestigateDeps
       suggested_next_step: scrub(checked.suggested_next_step, 800),
       suggested_fix_repo: checked.suggested_fix_repo && payload.otherRepositories.some((r) => r.fullName === checked.suggested_fix_repo) ? checked.suggested_fix_repo : null,
       identity_verified: checked.identity_verified,
+      identity: checked.identity?.candidates.length
+        ? {
+            candidates: checked.identity.candidates.slice(0, 3).map((c) => ({ customer_ref: scrub(c.customer_ref, 200), name: c.name ? scrub(c.name, 200) : null, reason: scrub(c.reason, 500) })),
+            draft_if_verified: checked.identity.draft_if_verified ? scrub(checked.identity.draft_if_verified, payload.limits.draftReplyChars) : null,
+          }
+        : null,
       queries: queries.map((q) => ({ ...q, sql: scrub(q.sql, 4000), error: q.error ? scrub(q.error, 500) : null })),
       files_examined: [...filesRead].slice(0, 200),
     };

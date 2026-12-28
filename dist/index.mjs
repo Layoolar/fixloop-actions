@@ -61819,7 +61819,13 @@ var investigationModelOutput = external_exports.object({
   confidence: external_exports.number().min(0).max(1),
   suggested_next_step: external_exports.string().max(800),
   suggested_fix_repo: external_exports.string().max(200).nullable(),
-  identity_verified: external_exports.boolean()
+  identity_verified: external_exports.boolean(),
+  // Who the reporter probably is, and the reply to send once a support agent confirms it.
+  // Optional, so an older API's schema (without it) still validates.
+  identity: external_exports.object({
+    candidates: external_exports.array(external_exports.object({ customer_ref: external_exports.string().max(200), name: external_exports.string().max(200).nullable(), reason: external_exports.string().max(500) })).max(10),
+    draft_if_verified: external_exports.string().nullable()
+  }).nullable().optional()
 });
 var fixModelOutput = external_exports.object({
   summary: external_exports.string(),
@@ -98196,6 +98202,10 @@ async function runInvestigate(payload, deps) {
       suggested_next_step: scrub(checked.suggested_next_step, 800),
       suggested_fix_repo: checked.suggested_fix_repo && payload.otherRepositories.some((r) => r.fullName === checked.suggested_fix_repo) ? checked.suggested_fix_repo : null,
       identity_verified: checked.identity_verified,
+      identity: checked.identity?.candidates.length ? {
+        candidates: checked.identity.candidates.slice(0, 3).map((c5) => ({ customer_ref: scrub(c5.customer_ref, 200), name: c5.name ? scrub(c5.name, 200) : null, reason: scrub(c5.reason, 500) })),
+        draft_if_verified: checked.identity.draft_if_verified ? scrub(checked.identity.draft_if_verified, payload.limits.draftReplyChars) : null
+      } : null,
       queries: queries.map((q) => ({ ...q, sql: scrub(q.sql, 4e3), error: q.error ? scrub(q.error, 500) : null })),
       files_examined: [...filesRead].slice(0, 200)
     };
