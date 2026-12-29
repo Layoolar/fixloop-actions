@@ -10,6 +10,7 @@
 #     CLAUDE_CODE_OAUTH_TOKEN  your Claude subscription (Pro, Max, Team, Enterprise): run `claude setup-token`
 #     ANTHROPIC_API_KEY        an Anthropic API key (an organization secret works for every repo)
 #   FIXLOOP_DATABASE_URL   read-only Postgres URL, in the investigation-home repo only
+#   Optional variable FIXLOOP_RUNS_ON: your own runners, e.g. ["self-hosted","linux"] (`npx fixloop runner`). Default: GitHub's ubuntu-latest.
 name: Fixloop
 run-name: Fixloop ${{ inputs.mode }} ${{ inputs.task_id }}
 on:
@@ -39,7 +40,7 @@ concurrency:
 jobs:
   investigate:
     if: inputs.mode == 'investigate'
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.FIXLOOP_RUNS_ON || '"ubuntu-latest"') }}
     timeout-minutes: 20
     permissions:
       contents: read
@@ -60,7 +61,7 @@ jobs:
 
   fix:
     if: inputs.mode == 'fix'
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.FIXLOOP_RUNS_ON || '"ubuntu-latest"') }}
     timeout-minutes: 30
     permissions:
       contents: write

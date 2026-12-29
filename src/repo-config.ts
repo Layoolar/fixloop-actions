@@ -50,6 +50,8 @@ export const repoConfigSchema = z
       })
       .strict()
       .prefault({}),
+    /** More folders or files with runbooks and support docs (docs/runbooks, runbooks, docs/support and .fixloop/knowledge are always looked at). */
+    knowledge: z.array(z.string().min(1).max(300).regex(/^[^/][^]*$/, "must be a path inside the repository")).max(20).default([]),
     /** Per-database rules for a system's extra databases, e.g. databases.risk.redact_columns. */
     databases: z.record(z.string().regex(/^[a-z][a-z0-9_]{0,30}$/), namedDatabase).default({}),
     share_query_results: z.boolean().default(false),

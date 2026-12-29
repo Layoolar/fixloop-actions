@@ -49,12 +49,29 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: Install pinned Claude Code runtime
+    - name: Claude Code runtime version
+      id: runtime
       shell: bash
       run: |
         set -euo pipefail
-        VERSION="$(cat "$GITHUB_ACTION_PATH/runtime-version.txt")"
-        ARCH="$(node -p 'process.arch')"
+        echo "version=$(cat "$GITHUB_ACTION_PATH/runtime-version.txt")" >> "$GITHUB_OUTPUT"
+        echo "arch=$(node -p 'process.arch')" >> "$GITHUB_OUTPUT"
+
+    # Faster runs: the pinned runtime is cached per version and architecture, so later jobs skip the download.
+    - name: Cache Claude Code runtime
+      id: cache
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ github.action_path }}/runtime
+        key: fixloop-claude-runtime-${{ runner.os }}-${{ steps.runtime.outputs.arch }}-${{ steps.runtime.outputs.version }}
+
+    - name: Install pinned Claude Code runtime
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        VERSION="${{ steps.runtime.outputs.version }}"
+        ARCH="${{ steps.runtime.outputs.arch }}"
         case "$ARCH" in
           x64|arm64) ;;
           *) echo "::error::Unsupported runner architecture: $ARCH"; exit 1 ;;

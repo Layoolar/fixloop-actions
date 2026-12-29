@@ -8,6 +8,7 @@ import { PathGuard } from "../src/guards/paths.js";
 import { buildInvestigatePrompt, enforceEvidence, fitToSize, runInvestigate } from "../src/modes/investigate.js";
 import { investigationModelOutput } from "../src/contract.js";
 import { repoConfigSchema } from "../src/repo-config.js";
+import { findKnowledgeFiles } from "../src/knowledge.js";
 import { Reporter } from "../src/reporter.js";
 import type { ReadOnlyDb } from "../src/sql/database.js";
 import { SqlToolbox } from "../src/tools/sql-tools.js";
@@ -216,5 +217,18 @@ describe("runInvestigate", () => {
       { url: "postgres://ro:c@acc:5432/acc", rules: { schemas: ["public"], redactColumns: ["*.email"] } },
     ]);
     expect(() => repoConfigSchema.parse({ databases: { "Bad-Name": {} } })).toThrow();
+  });
+  it("lists the repo's runbooks for the agent; protected and non-doc files are left out", () => {
+    const d = mkdtempSync(join(tmpdir(), "fixloop-know-"));
+    for (const [p, c] of Object.entries({ "docs/runbooks/payouts.md": "x", "docs/runbooks/script.sh": "x", "ops/notes/refunds.md": "x", ".fixloop/knowledge/faq.txt": "x", "docs/runbooks/.env.md": "x" })) {
+      mkdirSync(join(d, p, ".."), { recursive: true });
+      writeFileSync(join(d, p), c);
+    }
+    const files = findKnowledgeFiles(d, ["ops/notes", "../outside"], (p) => p.includes(".env"));
+    expect(files).toEqual(["docs/runbooks/payouts.md", ".fixloop/knowledge/faq.txt", "ops/notes/refunds.md"]);
+    expect(buildInvestigatePrompt(payload(), true, [], [], files)).toContain("<knowledge_files>");
+    expect(repoConfigSchema.parse({ knowledge: ["ops/notes"] }).knowledge).toEqual(["ops/notes"]);
+    expect(() => repoConfigSchema.parse({ knowledge: ["/etc"] })).toThrow();
+    rmSync(d, { recursive: true, force: true });
   });
 });
