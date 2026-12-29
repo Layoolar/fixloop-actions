@@ -20828,9 +20828,9 @@ var require_picomatch = __commonJS({
     var utils = require_utils2();
     var constants4 = require_constants6();
     var isObject2 = (val) => val && typeof val === "object" && !Array.isArray(val);
-    var picomatch3 = (glob, options, returnState = false) => {
+    var picomatch4 = (glob, options, returnState = false) => {
       if (Array.isArray(glob)) {
-        const fns = glob.map((input2) => picomatch3(input2, options, returnState));
+        const fns = glob.map((input2) => picomatch4(input2, options, returnState));
         const arrayMatcher = (str) => {
           for (const isMatch of fns) {
             const state2 = isMatch(str);
@@ -20846,16 +20846,16 @@ var require_picomatch = __commonJS({
       }
       const opts = options || {};
       const posix = opts.windows;
-      const regex = isState ? picomatch3.compileRe(glob, options) : picomatch3.makeRe(glob, options, false, true);
+      const regex = isState ? picomatch4.compileRe(glob, options) : picomatch4.makeRe(glob, options, false, true);
       const state = regex.state;
       delete regex.state;
       let isIgnored = () => false;
       if (opts.ignore) {
         const ignoreOpts = { ...options, ignore: null, onMatch: null, onResult: null };
-        isIgnored = picomatch3(opts.ignore, ignoreOpts, returnState);
+        isIgnored = picomatch4(opts.ignore, ignoreOpts, returnState);
       }
       const matcher = (input2, returnObject = false) => {
-        const { isMatch, match, output: output2 } = picomatch3.test(input2, regex, options, { glob, posix });
+        const { isMatch, match, output: output2 } = picomatch4.test(input2, regex, options, { glob, posix });
         const result = { glob, state, regex, posix, input: input2, output: output2, match, isMatch };
         if (typeof opts.onResult === "function") {
           opts.onResult(result);
@@ -20881,7 +20881,7 @@ var require_picomatch = __commonJS({
       }
       return matcher;
     };
-    picomatch3.test = (input2, regex, options, { glob, posix } = {}) => {
+    picomatch4.test = (input2, regex, options, { glob, posix } = {}) => {
       if (typeof input2 !== "string") {
         throw new TypeError("Expected input to be a string");
       }
@@ -20898,24 +20898,24 @@ var require_picomatch = __commonJS({
       }
       if (match === false || opts.capture === true) {
         if (opts.matchBase === true || opts.basename === true) {
-          match = picomatch3.matchBase(input2, regex, options, posix);
+          match = picomatch4.matchBase(input2, regex, options, posix);
         } else {
           match = regex.exec(output2);
         }
       }
       return { isMatch: Boolean(match), match, output: output2 };
     };
-    picomatch3.matchBase = (input2, glob, options, posix = options && options.windows) => {
-      const regex = glob instanceof RegExp ? glob : picomatch3.makeRe(glob, options);
+    picomatch4.matchBase = (input2, glob, options, posix = options && options.windows) => {
+      const regex = glob instanceof RegExp ? glob : picomatch4.makeRe(glob, options);
       return regex.test(utils.basename(input2, { windows: posix }));
     };
-    picomatch3.isMatch = (str, patterns, options) => picomatch3(patterns, options)(str);
-    picomatch3.parse = (pattern, options) => {
-      if (Array.isArray(pattern)) return pattern.map((p) => picomatch3.parse(p, options));
+    picomatch4.isMatch = (str, patterns, options) => picomatch4(patterns, options)(str);
+    picomatch4.parse = (pattern, options) => {
+      if (Array.isArray(pattern)) return pattern.map((p) => picomatch4.parse(p, options));
       return parse5(pattern, { ...options, fastpaths: false });
     };
-    picomatch3.scan = (input2, options) => scan(input2, options);
-    picomatch3.compileRe = (state, options, returnOutput = false, returnState = false) => {
+    picomatch4.scan = (input2, options) => scan(input2, options);
+    picomatch4.compileRe = (state, options, returnOutput = false, returnState = false) => {
       if (returnOutput === true) {
         return state.output;
       }
@@ -20926,13 +20926,13 @@ var require_picomatch = __commonJS({
       if (state && state.negated === true) {
         source = `^(?!${source}).*$`;
       }
-      const regex = picomatch3.toRegex(source, options);
+      const regex = picomatch4.toRegex(source, options);
       if (returnState === true) {
         regex.state = state;
       }
       return regex;
     };
-    picomatch3.makeRe = (input2, options = {}, returnOutput = false, returnState = false) => {
+    picomatch4.makeRe = (input2, options = {}, returnOutput = false, returnState = false) => {
       if (!input2 || typeof input2 !== "string") {
         throw new TypeError("Expected a non-empty string");
       }
@@ -20943,9 +20943,9 @@ var require_picomatch = __commonJS({
       if (!parsed.output) {
         parsed = parse5(input2, options);
       }
-      return picomatch3.compileRe(parsed, options, returnOutput, returnState);
+      return picomatch4.compileRe(parsed, options, returnOutput, returnState);
     };
-    picomatch3.toRegex = (source, options) => {
+    picomatch4.toRegex = (source, options) => {
       try {
         const opts = options || {};
         return new RegExp(source, opts.flags || (opts.nocase ? "i" : ""));
@@ -20954,8 +20954,8 @@ var require_picomatch = __commonJS({
         return /$^/;
       }
     };
-    picomatch3.constants = constants4;
-    module.exports = picomatch3;
+    picomatch4.constants = constants4;
+    module.exports = picomatch4;
   }
 });
 
@@ -20965,14 +20965,14 @@ var require_picomatch2 = __commonJS({
     "use strict";
     var pico = require_picomatch();
     var utils = require_utils2();
-    function picomatch3(glob, options, returnState = false) {
+    function picomatch4(glob, options, returnState = false) {
       if (options && (options.windows === null || options.windows === void 0)) {
         options = { ...options, windows: utils.isWindows() };
       }
       return pico(glob, options, returnState);
     }
-    Object.assign(picomatch3, pico);
-    module.exports = picomatch3;
+    Object.assign(picomatch4, pico);
+    module.exports = picomatch4;
   }
 });
 
@@ -40761,7 +40761,7 @@ var require_dist2 = __commonJS({
 });
 
 // src/main.ts
-import { dirname as dirname3, join as join5 } from "node:path";
+import { dirname as dirname3, join as join7 } from "node:path";
 
 // node_modules/.pnpm/@actions+core@3.0.1/node_modules/@actions/core/lib/command.js
 import * as os from "os";
@@ -61771,6 +61771,15 @@ var taskPayloadSchema = external_exports.object({
   }),
   repository: external_exports.object({ fullName: external_exports.string(), defaultBranch: external_exports.string() }),
   otherRepositories: external_exports.array(external_exports.object({ fullName: external_exports.string(), description: external_exports.string().nullable() })).default([]),
+  // The product this repo is part of. Optional: older APIs leave it out.
+  system: external_exports.object({
+    name: external_exports.string(),
+    description: external_exports.string().nullable(),
+    hub: external_exports.boolean(),
+    repositories: external_exports.array(external_exports.object({ full_name: external_exports.string(), description: external_exports.string().nullable(), default_branch: external_exports.string() })).max(50),
+    service_map: external_exports.object({ edges: external_exports.array(external_exports.object({ from: external_exports.string(), to: external_exports.string(), via: external_exports.string().nullable().optional() })).max(200) }),
+    databases: external_exports.array(external_exports.object({ name: external_exports.string(), description: external_exports.string().nullable() })).max(10)
+  }).nullable().default(null),
   issue: external_exports.object({
     id: external_exports.string(),
     url: external_exports.string(),
@@ -61825,13 +61834,16 @@ var investigationModelOutput = external_exports.object({
   identity: external_exports.object({
     candidates: external_exports.array(external_exports.object({ customer_ref: external_exports.string().max(200), name: external_exports.string().max(200).nullable(), reason: external_exports.string().max(500) })).max(10),
     draft_if_verified: external_exports.string().nullable()
-  }).nullable().optional()
+  }).nullable().optional(),
+  continue_in_repo: external_exports.string().max(200).nullable().optional(),
+  handoff_notes: external_exports.string().nullable().optional()
 });
 var fixModelOutput = external_exports.object({
   summary: external_exports.string(),
   changed_because: external_exports.string(),
   risks: external_exports.array(external_exports.string()),
-  confident: external_exports.boolean()
+  confident: external_exports.boolean(),
+  merge_order: external_exports.array(external_exports.string()).nullable().optional()
 });
 
 // src/redact.ts
@@ -62035,7 +62047,7 @@ function patternIsSafe(pattern) {
 }
 var HIDE_SKIP_DIRS = /* @__PURE__ */ new Set([".git", "node_modules"]);
 async function hideSecretFiles(workspace, stash) {
-  const { readdir: readdir2, rename: rename2, mkdir: mkdir2, lstat: lstat2 } = await import("node:fs/promises");
+  const { readdir: readdir2, rename: rename2, mkdir: mkdir3, lstat: lstat2 } = await import("node:fs/promises");
   const isDenied = (0, import_picomatch.default)(ALWAYS_DENIED.filter((p) => !p.includes(".git")), matchOpts);
   const root = resolve(workspace);
   const hidden = [];
@@ -62057,7 +62069,7 @@ async function hideSecretFiles(workspace, stash) {
     }
   }
   await walk(root, 0);
-  await mkdir2(stash, { recursive: true });
+  await mkdir3(stash, { recursive: true });
   const moved = [];
   for (const [i, rel] of hidden.entries()) {
     const from = resolve(root, rel);
@@ -62072,7 +62084,7 @@ async function hideSecretFiles(workspace, stash) {
     restore: async () => {
       while (moved.length) {
         const [from, to2] = moved.pop();
-        await mkdir2(dirname(from), { recursive: true });
+        await mkdir3(dirname(from), { recursive: true });
         await rename2(to2, from);
       }
     }
@@ -62106,18 +62118,28 @@ var schema = external_exports.object({
   FIXLOOP_ANTHROPIC_API_KEY: external_exports.string().default("").transform((s) => s.trim()),
   FIXLOOP_CLAUDE_CODE_OAUTH_TOKEN: external_exports.string().default("").transform((s) => s.trim()),
   FIXLOOP_DATABASE_URL: external_exports.string().default(""),
-  FIXLOOP_GITHUB_TOKEN: external_exports.string().default("")
+  FIXLOOP_GITHUB_TOKEN: external_exports.string().default(""),
+  FIXLOOP_HUB_TOKEN: external_exports.string().default("").transform((s) => s.trim()),
+  FIXLOOP_DATABASES: external_exports.string().default("")
 }).superRefine((v5, ctx) => {
-  if (v5.FIXLOOP_MODE === "fix" && v5.FIXLOOP_DATABASE_URL) {
+  if (v5.FIXLOOP_MODE === "fix" && (v5.FIXLOOP_DATABASE_URL || parseDatabases(v5.FIXLOOP_DATABASES).length)) {
     ctx.addIssue({ code: "custom", path: ["database-url"], message: "must not be set in fix mode (fix jobs never get database access)" });
   }
   if (!v5.FIXLOOP_ANTHROPIC_API_KEY && !v5.FIXLOOP_CLAUDE_CODE_OAUTH_TOKEN) {
     ctx.addIssue({ code: "custom", path: ["claude credential"], message: MISSING_AUTH });
   }
 });
+function parseDatabases(text2) {
+  const out = [];
+  for (const line of text2.split(/\r?\n/)) {
+    const m = /^\s*([a-z][a-z0-9_]{0,30})\s*=\s*(\S.*?)\s*$/.exec(line);
+    if (m && !out.some((d) => d.name === m[1])) out.push({ name: m[1], url: m[2] });
+  }
+  return out;
+}
 var InputError = class extends Error {
 };
-var SECRET_INPUTS = ["FIXLOOP_ANTHROPIC_API_KEY", "FIXLOOP_CLAUDE_CODE_OAUTH_TOKEN", "FIXLOOP_DATABASE_URL", "FIXLOOP_GITHUB_TOKEN"];
+var SECRET_INPUTS = ["FIXLOOP_ANTHROPIC_API_KEY", "FIXLOOP_CLAUDE_CODE_OAUTH_TOKEN", "FIXLOOP_DATABASE_URL", "FIXLOOP_GITHUB_TOKEN", "FIXLOOP_HUB_TOKEN"];
 function readInputs(env = process.env) {
   for (const k3 of SECRET_INPUTS) {
     const v10 = env[k3]?.trim();
@@ -62125,6 +62147,10 @@ function readInputs(env = process.env) {
       setSecret(v10);
       addSecret(v10);
     }
+  }
+  for (const d of parseDatabases(env.FIXLOOP_DATABASES ?? "")) {
+    setSecret(d.url);
+    addSecret(d.url);
   }
   const parsed = schema.safeParse(env);
   if (!parsed.success) {
@@ -62140,7 +62166,9 @@ function readInputs(env = process.env) {
     apiUrl: v5.FIXLOOP_API_URL,
     modelAuth,
     databaseUrl: v5.FIXLOOP_DATABASE_URL,
-    githubToken: v5.FIXLOOP_GITHUB_TOKEN
+    githubToken: v5.FIXLOOP_GITHUB_TOKEN,
+    hubToken: v5.FIXLOOP_HUB_TOKEN,
+    databases: parseDatabases(v5.FIXLOOP_DATABASES)
   };
 }
 
@@ -98011,33 +98039,45 @@ var SQL_TOOL_NAMES = [`mcp__${SQL_SERVER_NAME}__describe_schema`, `mcp__${SQL_SE
 var MAX_QUERIES = 30;
 var text = (t, isError = false) => ({ content: [{ type: "text", text: t }], ...isError ? { isError: true } : {} });
 var SqlToolbox = class {
+  /** One database (the repo's own), or a system's named databases. */
   constructor(db2, policy, shareRows) {
-    this.db = db2;
-    this.policy = policy;
     this.shareRows = shareRows;
+    this.dbs = Array.isArray(db2) ? db2 : [{ name: "main", db: db2, policy }];
   }
-  db;
-  policy;
   shareRows;
   log = [];
-  async describeSchema() {
+  dbs;
+  get names() {
+    return this.dbs.map((d) => d.name);
+  }
+  pick(name) {
+    if (!name) return this.dbs.length === 1 ? this.dbs[0] : `Say which database: ${this.names.join(", ")}`;
+    return this.dbs.find((d) => d.name === name) ?? `Unknown database "${String(name).slice(0, 40)}". Available: ${this.names.join(", ")}`;
+  }
+  async describeSchema(database) {
+    const target = this.pick(database);
+    if (typeof target === "string") return text(target, true);
     try {
-      return text(await this.db.describeSchema());
+      return text(await target.db.describeSchema());
     } catch (err) {
       return text(`describe_schema failed: ${redact(err.message)}`, true);
     }
   }
-  async sqlQuery(sql) {
+  async sqlQuery(sql, database) {
     if (this.log.length >= MAX_QUERIES) return text(`Query limit reached (${MAX_QUERIES}). Conclude with the evidence you have.`, true);
+    const target = this.pick(database);
+    if (typeof target === "string") return text(target, true);
     const id2 = `q${this.log.length + 1}`;
-    const check2 = checkSql(sql, this.policy);
+    const multi = this.dbs.length > 1 ? { database: target.name } : {};
+    const check2 = checkSql(sql, target.policy);
     if (!check2.ok) {
-      this.log.push({ id: id2, sql: String(sql).slice(0, 4e3), row_count: 0, duration_ms: 0, error: `rejected: ${check2.reason}` });
+      this.log.push({ id: id2, sql: String(sql).slice(0, 4e3), row_count: 0, duration_ms: 0, error: `rejected: ${check2.reason}`, ...multi });
       return text(`${id2} rejected: ${check2.reason}`, true);
     }
     try {
-      const out = await this.db.query(check2.sql);
+      const out = await target.db.query(check2.sql);
       this.log.push({
+        ...multi,
         id: id2,
         sql: check2.sql,
         row_count: out.rowCount,
@@ -98052,24 +98092,26 @@ ${body}`
       );
     } catch (err) {
       const message = redact(err.message).slice(0, 500);
-      this.log.push({ id: id2, sql: check2.sql, row_count: 0, duration_ms: 0, error: message });
+      this.log.push({ id: id2, sql: check2.sql, row_count: 0, duration_ms: 0, error: message, ...multi });
       return text(`${id2} failed: ${message}`, true);
     }
   }
   server() {
+    const multi = this.dbs.length > 1;
+    const which2 = multi ? { database: external_exports.enum(this.names).describe(`Which database: ${this.dbs.map((d) => d.description ? `${d.name} (${d.description})` : d.name).join("; ")}`) } : {};
     return Drt({
       name: SQL_SERVER_NAME,
       version: "1.0.0",
       alwaysLoad: true,
       tools: [
-        l9("describe_schema", "List the tables and columns you may query (allowed schemas only).", {}, async () => this.describeSchema(), {
+        l9("describe_schema", "List the tables and columns you may query (allowed schemas only).", which2, async (args) => this.describeSchema(args.database), {
           annotations: { readOnlyHint: true }
         }),
         l9(
           "sql_query",
           "Run ONE read-only SELECT (or WITH ... SELECT) against the customer's database. Results are row-limited and sensitive columns are redacted. Select only the columns you need.",
-          { sql: external_exports.string().describe("A single SELECT statement") },
-          async (args) => this.sqlQuery(args.sql),
+          { sql: external_exports.string().describe("A single SELECT statement"), ...which2 },
+          async (args) => this.sqlQuery(args.sql, args.database),
           { annotations: { readOnlyHint: true } }
         )
       ]
@@ -98081,7 +98123,7 @@ ${body}`
 var INVESTIGATE_TOOLS = ["Read", "Glob", "Grep"];
 var DEFAULT_MODEL = "claude-opus-5-5";
 var safeJson = (v5) => JSON.stringify(v5, null, 1).replace(/</g, "\\u003c");
-function buildInvestigatePrompt(payload, hasDatabase) {
+function buildInvestigatePrompt(payload, hasDatabase, checkouts = [], databaseNames = []) {
   const parts = [
     "Investigate the support issue below and produce the structured result.",
     `<task_instructions>
@@ -98110,8 +98152,24 @@ Use a full name from here for suggested_fix_repo if the defect is in one of them
 ${safeJson(payload.otherRepositories)}
 </other_repositories>`);
   }
+  if (payload.system) {
+    const local = new Map(checkouts.map((c5) => [c5.fullName, c5.path]));
+    parts.push(
+      `<system>
+This repository is part of the product below. "checked_out_at" is where a repo is readable in this job (null = not available here).
+${safeJson({
+        name: payload.system.name,
+        description: payload.system.description,
+        hub: payload.system.hub && checkouts.length > 0,
+        repositories: payload.system.repositories.map((r) => ({ ...r, checked_out_at: local.get(r.full_name) ?? null })),
+        service_map: payload.system.service_map,
+        databases: payload.system.databases
+      })}
+</system>`
+    );
+  }
   parts.push(
-    hasDatabase ? "You have describe_schema and sql_query for the database, and Read/Glob/Grep for this repository." : "No database is configured for this job: investigate from the code only, and say so in the diagnosis.",
+    hasDatabase ? databaseNames.length > 1 ? `You have describe_schema and sql_query for these databases (pass "database"): ${databaseNames.join(", ")}. And Read/Glob/Grep for the code.` : "You have describe_schema and sql_query for the database, and Read/Glob/Grep for this repository." : "No database is configured for this job: investigate from the code only, and say so in the diagnosis.",
     `The draft_reply must be at most ${payload.limits.draftReplyChars} characters.`
   );
   return parts.join("\n\n");
@@ -98141,8 +98199,40 @@ async function runInvestigate(payload, deps) {
   const cfg = deps.config.database;
   let db2 = null;
   let toolbox = null;
-  if (deps.databaseUrl) {
-    db2 = deps.dbFactory ? deps.dbFactory(deps.databaseUrl) : new ReadOnlyDb(deps.databaseUrl, { schemas: cfg.schemas, rowLimit: cfg.row_limit, statementTimeoutMs: cfg.statement_timeout_ms, redactColumns: cfg.redact_columns });
+  const named = deps.databases ?? [];
+  const opened = [];
+  const rules = (name) => {
+    const own2 = name ? deps.config.databases?.[name] : void 0;
+    return { schemas: own2?.schemas ?? cfg.schemas, allowedTables: own2?.allowed_tables ?? cfg.allowed_tables, redactColumns: own2?.redact_columns ?? cfg.redact_columns };
+  };
+  const open3 = (url2, name) => {
+    const r = rules(name);
+    return deps.dbFactory ? deps.dbFactory(url2, { schemas: r.schemas, redactColumns: r.redactColumns }) : new ReadOnlyDb(url2, { schemas: r.schemas, rowLimit: cfg.row_limit, statementTimeoutMs: cfg.statement_timeout_ms, redactColumns: r.redactColumns });
+  };
+  const policy = { schemas: cfg.schemas, allowedTables: cfg.allowed_tables };
+  if (named.length) {
+    const list = [];
+    const descriptions = new Map((payload.system?.databases ?? []).map((d) => [d.name, d.description]));
+    for (const d of [...deps.databaseUrl ? [{ name: "main", url: deps.databaseUrl }] : [], ...named.filter((n) => n.name !== "main")]) {
+      const conn = open3(d.url, d.name === "main" ? void 0 : d.name);
+      const r = rules(d.name === "main" ? void 0 : d.name);
+      try {
+        await conn.connect();
+        await conn.ping();
+        opened.push(conn);
+        list.push({ name: d.name, db: conn, policy: { schemas: r.schemas, allowedTables: r.allowedTables }, description: descriptions.get(d.name) ?? null });
+      } catch (err) {
+        deps.reporter.event("warning", `Database "${d.name}" not reachable: ${scrub(err.message, 300)}`);
+      }
+    }
+    if (list.length) {
+      toolbox = new SqlToolbox(list, null, deps.config.share_query_results);
+      deps.reporter.event("progress", `Databases connected (read-only): ${toolbox.names.join(", ")}`);
+    } else {
+      return { attempt, outcome: "failed", failure: { category: "database_error", summary: "None of the databases could be reached" } };
+    }
+  } else if (deps.databaseUrl) {
+    db2 = open3(deps.databaseUrl);
     try {
       await db2.connect();
       await db2.ping();
@@ -98153,7 +98243,7 @@ async function runInvestigate(payload, deps) {
         failure: { category: "database_error", summary: `Could not connect to the database: ${scrub(err.message, 400)}` }
       };
     }
-    toolbox = new SqlToolbox(db2, { schemas: cfg.schemas, allowedTables: cfg.allowed_tables }, deps.config.share_query_results);
+    toolbox = new SqlToolbox(db2, policy, deps.config.share_query_results);
     deps.reporter.event("progress", "Database connected (read-only)");
   } else {
     deps.reporter.event("warning", "No database-url configured: investigating from code only");
@@ -98165,7 +98255,7 @@ async function runInvestigate(payload, deps) {
         workspace: deps.workspace,
         auth: deps.auth,
         systemPrompt: payload.policy,
-        prompt: buildInvestigatePrompt(payload, Boolean(toolbox)),
+        prompt: buildInvestigatePrompt(payload, Boolean(toolbox), deps.checkouts ?? [], toolbox?.names ?? []),
         builtinTools: INVESTIGATE_TOOLS,
         mcpServers: toolbox ? { [SQL_SERVER_NAME]: toolbox.server() } : void 0,
         mcpToolNames: toolbox ? SQL_TOOL_NAMES : [],
@@ -98206,12 +98296,16 @@ async function runInvestigate(payload, deps) {
         candidates: checked.identity.candidates.slice(0, 3).map((c5) => ({ customer_ref: scrub(c5.customer_ref, 200), name: c5.name ? scrub(c5.name, 200) : null, reason: scrub(c5.reason, 500) })),
         draft_if_verified: checked.identity.draft_if_verified ? scrub(checked.identity.draft_if_verified, payload.limits.draftReplyChars) : null
       } : null,
+      // Hand-over to another repo of the system (used when there is no hub access).
+      continue_in_repo: checked.continue_in_repo && payload.system?.repositories.some((r) => r.full_name === checked.continue_in_repo) ? checked.continue_in_repo : null,
+      handoff_notes: checked.continue_in_repo && checked.handoff_notes ? scrub(checked.handoff_notes, 3e3) : null,
       queries: queries.map((q) => ({ ...q, sql: scrub(q.sql, 4e3), error: q.error ? scrub(q.error, 500) : null })),
       files_examined: [...filesRead].slice(0, 200)
     };
     return { attempt, outcome: "succeeded", result: fitToSize(result, payload.limits.resultBytes - 2048) };
   } finally {
     await db2?.close();
+    for (const c5 of opened) await c5.close();
   }
 }
 function fitToSize(result, maxBytes) {
@@ -98381,10 +98475,154 @@ ${r.output_excerpt ?? ""}` }] };
 };
 
 // src/modes/fix.ts
+import { join as join6 } from "node:path";
+
+// src/system.ts
+var import_picomatch3 = __toESM(require_picomatch2(), 1);
+import { appendFile as appendFile2, mkdir as mkdir2, readFile as readFile2 } from "node:fs/promises";
+import { join as join5 } from "node:path";
+
+// src/repo-config.ts
+var import_yaml = __toESM(require_dist2(), 1);
+import { readFile } from "node:fs/promises";
+import { join as join4 } from "node:path";
+var BUILTIN_PROTECTED_PATHS = [
+  ".github/**",
+  "**/.env*",
+  "**/*.pem",
+  "**/*.key",
+  "**/Dockerfile*",
+  "**/docker-compose*",
+  "**/*.tf",
+  "**/terraform/**",
+  "**/k8s/**",
+  "**/helm/**",
+  ".fixloop.yml"
+];
+var ident = external_exports.string().regex(/^[A-Za-z_][A-Za-z0-9_$]*$/, "must be a plain SQL identifier");
+var tableName = external_exports.string().regex(/^([A-Za-z_][A-Za-z0-9_$]*\.)?[A-Za-z_][A-Za-z0-9_$]*$/);
+var columnRule = external_exports.string().regex(/^(\*|[A-Za-z_][A-Za-z0-9_$]*)\.(\*|[A-Za-z_][A-Za-z0-9_$]*)$/);
+var namedDatabase = external_exports.object({
+  schemas: external_exports.array(ident).min(1).max(20).optional(),
+  allowed_tables: external_exports.array(tableName).max(500).optional(),
+  redact_columns: external_exports.array(columnRule).max(500).optional()
+}).strict();
+var repoConfigSchema = external_exports.object({
+  version: external_exports.literal(1).default(1),
+  model: external_exports.string().min(1).max(100).optional(),
+  install: external_exports.string().min(1).max(1e3).optional(),
+  test: external_exports.string().min(1).max(1e3).optional(),
+  test_timeout_minutes: external_exports.number().int().min(1).max(25).default(10),
+  protected_paths: external_exports.array(external_exports.string().min(1).max(300)).max(200).default([]),
+  database: external_exports.object({
+    schemas: external_exports.array(ident).min(1).max(20).default(["public"]),
+    allowed_tables: external_exports.array(tableName).max(500).default([]),
+    redact_columns: external_exports.array(columnRule).max(500).default([]),
+    row_limit: external_exports.number().int().min(1).max(200).default(50),
+    statement_timeout_ms: external_exports.number().int().min(100).max(3e4).default(5e3)
+  }).strict().prefault({}),
+  /** Per-database rules for a system's extra databases, e.g. databases.risk.redact_columns. */
+  databases: external_exports.record(external_exports.string().regex(/^[a-z][a-z0-9_]{0,30}$/), namedDatabase).default({}),
+  share_query_results: external_exports.boolean().default(false)
+}).strict();
+var RepoConfigError = class extends Error {
+};
+async function loadRepoConfig(workspace) {
+  let text2;
+  try {
+    text2 = await readFile(join4(workspace, ".fixloop.yml"), "utf8");
+  } catch {
+    return repoConfigSchema.parse({});
+  }
+  let raw;
+  try {
+    raw = (0, import_yaml.parse)(text2) ?? {};
+  } catch (err) {
+    throw new RepoConfigError(`.fixloop.yml is not valid YAML: ${err.message.split("\n")[0]}`);
+  }
+  const parsed = repoConfigSchema.safeParse(raw);
+  if (!parsed.success) {
+    throw new RepoConfigError(`.fixloop.yml: ${parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")}`);
+  }
+  return parsed.data;
+}
+
+// src/system.ts
+var SYSTEM_DIR = ".fixloop/system";
+function authArgs2(token) {
+  const basic = Buffer.from(`x-access-token:${token}`).toString("base64");
+  return ["-c", `http.https://github.com/.extraheader=AUTHORIZATION: basic ${basic}`];
+}
+function checkoutPaths(repos) {
+  const counts = /* @__PURE__ */ new Map();
+  for (const r of repos) {
+    const name = r.full_name.split("/")[1] ?? r.full_name;
+    counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
+  const out = /* @__PURE__ */ new Map();
+  for (const r of repos) {
+    const [owner, name = owner] = r.full_name.split("/");
+    const folder = (counts.get(name) > 1 ? `${owner}-${name}` : name).replace(/[^A-Za-z0-9._-]/g, "_");
+    out.set(r.full_name, `${SYSTEM_DIR}/${folder}`);
+  }
+  return out;
+}
+async function excludeFromMainRepo(workspace) {
+  const file2 = join5(workspace, ".git", "info", "exclude");
+  const current = await readFile2(file2, "utf8").catch(() => "");
+  if (current.split("\n").some((l) => l.trim() === ".fixloop/")) return;
+  await mkdir2(join5(workspace, ".git", "info"), { recursive: true }).catch(() => void 0);
+  await appendFile2(file2, `${current.endsWith("\n") || !current ? "" : "\n"}.fixloop/
+`).catch(() => void 0);
+}
+async function checkoutSystem(workspace, token, system, gitImpl = git2) {
+  const cloned = [];
+  const failed = [];
+  if (!token || !system.hub || !system.repositories.length) return { cloned, failed };
+  await excludeFromMainRepo(workspace);
+  await mkdir2(join5(workspace, SYSTEM_DIR), { recursive: true });
+  const paths = checkoutPaths(system.repositories);
+  for (const repo of system.repositories.slice(0, 20)) {
+    if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo.full_name)) {
+      failed.push({ fullName: repo.full_name, error: "invalid repository name" });
+      continue;
+    }
+    const path = paths.get(repo.full_name);
+    try {
+      await gitImpl(workspace, [
+        ...authArgs2(token),
+        "clone",
+        "--depth",
+        "1",
+        "--no-tags",
+        "--single-branch",
+        "--branch",
+        repo.default_branch,
+        `https://github.com/${repo.full_name}.git`,
+        path
+      ]);
+      cloned.push({ fullName: repo.full_name, defaultBranch: repo.default_branch, path });
+    } catch (err) {
+      failed.push({ fullName: repo.full_name, error: redact(err.message).slice(0, 300) });
+    }
+  }
+  return { cloned, failed };
+}
+function systemProtectedPaths() {
+  return BUILTIN_PROTECTED_PATHS.map((p) => p.startsWith("**/") ? p : `${SYSTEM_DIR}/*/${p}`);
+}
+var isProtected = (0, import_picomatch3.default)(BUILTIN_PROTECTED_PATHS, { dot: true, nocase: true });
+var protectedInRepo = (relPath) => isProtected(relPath) || relPath === ".git" || relPath.startsWith(".git/");
+var CONTRACT_FILE = /(^|[/:])(openapi|swagger|asyncapi)[^/]*\.(ya?ml|json)$|\.(proto|graphql|gql|avsc)$|\.schema\.json$|(^|[/:])(contracts?|api-types|shared-types)\//i;
+function contractFiles(paths) {
+  return paths.filter((p) => CONTRACT_FILE.test(p)).slice(0, 50);
+}
+
+// src/modes/fix.ts
 var FIX_TOOLS = ["Read", "Glob", "Grep", "Edit", "Write"];
 var DEFAULT_MODEL2 = "claude-opus-5-5";
 var safeJson2 = (v5) => JSON.stringify(v5, null, 1).replace(/</g, "\\u003c");
-function buildFixPrompt(payload, testCommand) {
+function buildFixPrompt(payload, testCommand, checkouts = []) {
   return [
     "Fix the defect described below with the smallest correct change.",
     `<task_instructions>
@@ -98393,6 +98631,11 @@ ${safeJson2(payload.instructions)}
     payload.issue ? `<issue>
 ${safeJson2({ summary: payload.issue.summary, category: payload.issue.category })}
 </issue>` : "",
+    payload.system && checkouts.length ? `<system>
+This repo is ${payload.repository.fullName}, part of ${safeJson2(payload.system.name)}. These repos of the system are checked out and may be changed if the fix needs it (tests run only in this repo):
+${safeJson2(checkouts.map((c5) => ({ repository: c5.fullName, path: c5.path })))}
+Service map: ${safeJson2(payload.system.service_map)}
+</system>` : "",
     testCommand ? `Verify with run_tests (runs: ${testCommand}).` : "No test command is configured (.fixloop.yml `test`): you cannot run tests; be careful and say so.",
     "When done, return the structured summary. Do not commit; the Action does that."
   ].filter(Boolean).join("\n\n");
@@ -98442,7 +98685,7 @@ async function runFix(payload, deps) {
     workspace: deps.workspace,
     auth: deps.auth,
     systemPrompt: payload.policy,
-    prompt: buildFixPrompt(payload, cfg.test),
+    prompt: buildFixPrompt(payload, cfg.test, deps.checkouts ?? []),
     builtinTools: FIX_TOOLS,
     mcpServers: cfg.test ? { [TEST_SERVER_NAME]: tests.server() } : void 0,
     mcpToolNames: cfg.test ? TEST_TOOL_NAMES : [],
@@ -98463,19 +98706,33 @@ async function runFix(payload, deps) {
 
 ${parsed.data.changed_because}` : "The agent did not return a summary.").slice(0, 4e3);
   let files;
+  const others = [];
   try {
     files = await g.changedFiles(deps.workspace);
+    for (const c5 of deps.checkouts ?? []) {
+      const dir = join6(deps.workspace, c5.path);
+      const changed = await g.changedFiles(dir);
+      if (changed.length) others.push({ checkout: c5, dir, files: changed });
+    }
   } catch (err) {
     return fail("git_error", redact(err.message).slice(0, 1e3));
   }
   const notRun = { status: "not_run", command: cfg.test ?? null, output_excerpt: null };
-  const base = { summary: summary2, files_changed: files.slice(0, 200), pr: null };
-  if (files.length === 0) return { attempt, outcome: "succeeded", result: { ...base, status: "no_change", tests: notRun } };
-  const violations = files.map((f) => f.path).filter((p) => deps.guard.isProtected(p));
+  const allFiles = [...files, ...others.flatMap((o) => o.files.map((f) => ({ ...f, path: `${o.checkout.fullName}:${f.path}` })))];
+  const base = { summary: summary2, files_changed: allFiles.slice(0, 200), pr: null };
+  if (allFiles.length === 0) return { attempt, outcome: "succeeded", result: { ...base, status: "no_change", tests: notRun } };
+  if (others.length && !deps.hubToken) return fail("invalid_input", "Changes in other repos need hub-token (the system's GitHub App or token).");
+  const violations = [
+    ...files.map((f) => f.path).filter((p) => deps.guard.isProtected(p)),
+    ...others.flatMap((o) => o.files.filter((f) => protectedInRepo(f.path)).map((f) => `${o.checkout.fullName}:${f.path}`))
+  ];
   if (violations.length) {
     return { attempt, outcome: "succeeded", result: { ...base, status: "scope_violation", tests: notRun, violations: violations.slice(0, 50) } };
   }
-  const secretHits = await g.scanDiffForSecrets(deps.workspace);
+  const secretHits = [
+    ...files.length ? await g.scanDiffForSecrets(deps.workspace) : [],
+    ...(await Promise.all(others.map(async (o) => (await g.scanDiffForSecrets(o.dir)).map((f) => `${o.checkout.fullName}:${f}`)))).flat()
+  ];
   if (secretHits.length) {
     return { attempt, outcome: "succeeded", result: { ...base, status: "failed", summary: `No PR: the change looks like it contains a secret (${secretHits.slice(0, 5).join(", ")}).
 
@@ -98484,86 +98741,74 @@ ${summary2}`.slice(0, 4e3), tests: notRun } };
   deps.reporter.event("progress", "Running tests one final time");
   const finalTests = redactDeep(await tests.run());
   const draft = finalTests.status !== "passed";
+  const repos = [...files.length ? [payload.repository.fullName] : [], ...others.map((o) => o.checkout.fullName)];
+  const stated = (parsed.success ? parsed.data.merge_order ?? [] : []).filter((r) => repos.includes(r));
+  const ordered = [.../* @__PURE__ */ new Set([...stated, ...repos])];
+  const orderOf = (repo) => ordered.indexOf(repo) + 1;
+  const contracts = contractFiles(allFiles.map((f) => f.path));
+  const changeSetNote = (ordered.length > 1 ? `
+
+## Cross-repo fix
+One change set across ${ordered.length} repos. Merge and deploy in this order:
+${ordered.map((r, i) => `${i + 1}. ${r}`).join("\n")}` : "") + (contracts.length ? `
+
+## Shared contract change
+These files define an API shape other services rely on. Review with the teams that call it before merging:
+${contracts.map((c5) => `- \`${c5}\``).join("\n")}` : "");
   try {
-    const exists2 = deps.branchExists ?? ((name) => remoteBranchExists(deps.workspace, deps.githubToken, payload.repository.fullName, name));
-    const branch = await g.uniqueBranch(exists2, branchName(payload.task.id, payload.issue?.summary), payload.repository.defaultBranch);
     const title = `Fixloop: ${(payload.issue?.summary ?? "automated fix").slice(0, 80)}`;
-    await g.commitAndPush(deps.workspace, deps.githubToken, payload.repository.fullName, branch, `${title}
+    const exists2 = (cwd, token, repo) => (name) => deps.branchExists ? deps.branchExists(name, repo) : remoteBranchExists(cwd, token, repo, name);
+    const prs = [];
+    let mainPr = null;
+    if (files.length) {
+      const branch = await g.uniqueBranch(exists2(deps.workspace, deps.githubToken, payload.repository.fullName), branchName(payload.task.id, payload.issue?.summary), payload.repository.defaultBranch);
+      await g.commitAndPush(deps.workspace, deps.githubToken, payload.repository.fullName, branch, `${title}
 
 Fixloop task ${payload.task.id}`);
-    const pr2 = await g.createPullRequest(deps.githubToken, payload.repository.fullName, {
-      title,
-      body: prBody(payload, summary2, finalTests, files),
-      head: branch,
-      base: payload.task.baseBranch,
-      draft
-    });
-    deps.reporter.event("progress", `Opened ${draft ? "draft " : ""}PR #${pr2.number}`);
+      const pr2 = await g.createPullRequest(deps.githubToken, payload.repository.fullName, {
+        title,
+        body: prBody(payload, summary2, finalTests, files) + changeSetNote,
+        head: branch,
+        base: payload.task.baseBranch,
+        draft
+      });
+      mainPr = { number: pr2.number, url: pr2.url, branch, draft };
+      prs.push({ repository: payload.repository.fullName, number: pr2.number, url: pr2.url, branch, merge_order: orderOf(payload.repository.fullName) });
+      deps.reporter.event("progress", `Opened ${draft ? "draft " : ""}PR #${pr2.number}`);
+    }
+    for (const o of others) {
+      const repo = o.checkout.fullName;
+      const branch = await g.uniqueBranch(exists2(o.dir, deps.hubToken, repo), branchName(payload.task.id, payload.issue?.summary), o.checkout.defaultBranch);
+      await g.commitAndPush(o.dir, deps.hubToken, repo, branch, `${title}
+
+Fixloop task ${payload.task.id}`);
+      const pr2 = await g.createPullRequest(deps.hubToken, repo, {
+        title,
+        body: prBody(payload, summary2, finalTests, o.files) + changeSetNote,
+        head: branch,
+        base: o.checkout.defaultBranch,
+        draft
+      });
+      prs.push({ repository: repo, number: pr2.number, url: pr2.url, branch, merge_order: orderOf(repo) });
+      deps.reporter.event("progress", `Opened ${draft ? "draft " : ""}PR #${pr2.number} in ${repo}`);
+    }
     return {
       attempt,
       outcome: "succeeded",
-      result: { ...base, status: draft && finalTests.status === "failed" ? "tests_failed" : "pr_opened", tests: finalTests, pr: { number: pr2.number, url: pr2.url, branch, draft } }
+      result: {
+        ...base,
+        status: draft && finalTests.status === "failed" ? "tests_failed" : "pr_opened",
+        tests: finalTests,
+        // This repo's PR; PRs in other repos of the system are in pull_requests.
+        pr: mainPr,
+        ...prs.length > 1 || others.length ? { pull_requests: prs } : {},
+        ...contracts.length ? { contract_changes: contracts } : {}
+      }
     };
   } catch (err) {
     const message = redact(err.message).slice(0, 1500);
     return fail(/pull request/.test(message) ? "pr_failed" : "git_error", message);
   }
-}
-
-// src/repo-config.ts
-var import_yaml = __toESM(require_dist2(), 1);
-import { readFile } from "node:fs/promises";
-import { join as join4 } from "node:path";
-var BUILTIN_PROTECTED_PATHS = [
-  ".github/**",
-  "**/.env*",
-  "**/*.pem",
-  "**/*.key",
-  "**/Dockerfile*",
-  "**/docker-compose*",
-  "**/*.tf",
-  "**/terraform/**",
-  "**/k8s/**",
-  "**/helm/**",
-  ".fixloop.yml"
-];
-var ident = external_exports.string().regex(/^[A-Za-z_][A-Za-z0-9_$]*$/, "must be a plain SQL identifier");
-var repoConfigSchema = external_exports.object({
-  version: external_exports.literal(1).default(1),
-  model: external_exports.string().min(1).max(100).optional(),
-  install: external_exports.string().min(1).max(1e3).optional(),
-  test: external_exports.string().min(1).max(1e3).optional(),
-  test_timeout_minutes: external_exports.number().int().min(1).max(25).default(10),
-  protected_paths: external_exports.array(external_exports.string().min(1).max(300)).max(200).default([]),
-  database: external_exports.object({
-    schemas: external_exports.array(ident).min(1).max(20).default(["public"]),
-    allowed_tables: external_exports.array(external_exports.string().regex(/^([A-Za-z_][A-Za-z0-9_$]*\.)?[A-Za-z_][A-Za-z0-9_$]*$/)).max(500).default([]),
-    redact_columns: external_exports.array(external_exports.string().regex(/^(\*|[A-Za-z_][A-Za-z0-9_$]*)\.(\*|[A-Za-z_][A-Za-z0-9_$]*)$/)).max(500).default([]),
-    row_limit: external_exports.number().int().min(1).max(200).default(50),
-    statement_timeout_ms: external_exports.number().int().min(100).max(3e4).default(5e3)
-  }).strict().prefault({}),
-  share_query_results: external_exports.boolean().default(false)
-}).strict();
-var RepoConfigError = class extends Error {
-};
-async function loadRepoConfig(workspace) {
-  let text2;
-  try {
-    text2 = await readFile(join4(workspace, ".fixloop.yml"), "utf8");
-  } catch {
-    return repoConfigSchema.parse({});
-  }
-  let raw;
-  try {
-    raw = (0, import_yaml.parse)(text2) ?? {};
-  } catch (err) {
-    throw new RepoConfigError(`.fixloop.yml is not valid YAML: ${err.message.split("\n")[0]}`);
-  }
-  const parsed = repoConfigSchema.safeParse(raw);
-  if (!parsed.success) {
-    throw new RepoConfigError(`.fixloop.yml: ${parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")}`);
-  }
-  return parsed.data;
 }
 
 // src/reporter.ts
@@ -98612,14 +98857,25 @@ async function defaultRunTask(payload, ctx) {
     if (err instanceof RepoConfigError) return { attempt, outcome: "failed", failure: { category: "invalid_input", summary: err.message } };
     throw err;
   }
-  const guard = new PathGuard(workspace, { writeProtected: [...BUILTIN_PROTECTED_PATHS, ...config2.protected_paths] });
-  const stash = join5(process.env.RUNNER_TEMP ?? dirname3(workspace), `fixloop-stash-${payload.task.id}-${attempt}`);
+  const guard = new PathGuard(workspace, { writeProtected: [...BUILTIN_PROTECTED_PATHS, ...config2.protected_paths, ...systemProtectedPaths()] });
+  let checkouts = [];
+  if (payload.system?.hub && payload.task.type !== "connection_test") {
+    if (!inputs.hubToken) {
+      reporter.event("warning", "This repo is in a system with hub access, but hub-token is empty: only this repo is readable. Run `npx fixloop hub-app` or add FIXLOOP_HUB_TOKEN.");
+    } else {
+      const out = await checkoutSystem(workspace, inputs.hubToken, payload.system);
+      checkouts = out.cloned;
+      if (out.cloned.length) reporter.event("progress", `Checked out ${out.cloned.length} other repo(s) of ${payload.system.name}`);
+      for (const f of out.failed) reporter.event("warning", `Could not check out ${f.fullName}: ${f.error}`);
+    }
+  }
+  const stash = join7(process.env.RUNNER_TEMP ?? dirname3(workspace), `fixloop-stash-${payload.task.id}-${attempt}`);
   const hidden = await hideSecretFiles(workspace, stash);
   if (hidden.hidden.length) reporter.event("progress", `Set aside ${hidden.hidden.length} secret-looking file(s) for this run`);
   try {
     switch (payload.task.type) {
       case "investigate":
-        return await runInvestigate(payload, { workspace, auth: inputs.modelAuth, databaseUrl: inputs.databaseUrl, config: config2, guard, reporter });
+        return await runInvestigate(payload, { workspace, auth: inputs.modelAuth, databaseUrl: inputs.databaseUrl, databases: inputs.databases, checkouts, config: config2, guard, reporter });
       case "connection_test":
         return await runConnectionTest(payload, { workspace, auth: inputs.modelAuth, databaseUrl: inputs.databaseUrl, config: config2, guard });
       case "fix":
@@ -98627,6 +98883,8 @@ async function defaultRunTask(payload, ctx) {
           workspace,
           auth: inputs.modelAuth,
           githubToken: inputs.githubToken,
+          hubToken: inputs.hubToken,
+          checkouts,
           config: config2,
           guard,
           reporter,

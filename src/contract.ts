@@ -15,6 +15,18 @@ export const taskPayloadSchema = z.object({
   }),
   repository: z.object({ fullName: z.string(), defaultBranch: z.string() }),
   otherRepositories: z.array(z.object({ fullName: z.string(), description: z.string().nullable() })).default([]),
+  // The product this repo is part of. Optional: older APIs leave it out.
+  system: z
+    .object({
+      name: z.string(),
+      description: z.string().nullable(),
+      hub: z.boolean(),
+      repositories: z.array(z.object({ full_name: z.string(), description: z.string().nullable(), default_branch: z.string() })).max(50),
+      service_map: z.object({ edges: z.array(z.object({ from: z.string(), to: z.string(), via: z.string().nullable().optional() })).max(200) }),
+      databases: z.array(z.object({ name: z.string(), description: z.string().nullable() })).max(10),
+    })
+    .nullable()
+    .default(null),
   issue: z
     .object({
       id: z.string(),
@@ -82,6 +94,8 @@ export const investigationModelOutput = z.object({
     })
     .nullable()
     .optional(),
+  continue_in_repo: z.string().max(200).nullable().optional(),
+  handoff_notes: z.string().nullable().optional(),
 });
 export type InvestigationModelOutput = z.infer<typeof investigationModelOutput>;
 
@@ -90,6 +104,7 @@ export const fixModelOutput = z.object({
   changed_because: z.string(),
   risks: z.array(z.string()),
   confident: z.boolean(),
+  merge_order: z.array(z.string()).nullable().optional(),
 });
 
 export type FailureCategory =
@@ -114,6 +129,8 @@ export interface QueryRecord {
   duration_ms: number;
   error?: string | null;
   rows?: Array<Record<string, unknown>>;
+  /** Which named database (systems with several). */
+  database?: string | null;
 }
 
 export type ResultBody =

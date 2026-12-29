@@ -7,6 +7,8 @@ import { redact, redactDeep } from "../redact.js";
 import type { Reporter } from "../reporter.js";
 import type { RepoConfig } from "../repo-config.js";
 import { TEST_SERVER_NAME, TEST_TOOL_NAMES, TestRunner, type TestOutcome } from "../tools/test-tool.js";
+import { join } from "node:path";
+import { contractFiles, protectedInRepo, type SystemCheckout } from "../system.js";
 
 export const FIX_TOOLS = ["Read", "Glob", "Grep", "Edit", "Write"];
 const DEFAULT_MODEL = "claude-opus-5-5";
@@ -31,14 +33,20 @@ export interface FixDeps {
     createPullRequest: typeof createPullRequest;
   };
   testRunner?: TestRunner;
-  branchExists?: (name: string) => Promise<boolean>;
+  branchExists?: (name: string, repo: string) => Promise<boolean>;
+  /** Hub mode: the system's other repos, cloned writable, and the token to push and open PRs there. */
+  checkouts?: SystemCheckout[];
+  hubToken?: string;
 }
 
-export function buildFixPrompt(payload: TaskPayload, testCommand: string | undefined): string {
+export function buildFixPrompt(payload: TaskPayload, testCommand: string | undefined, checkouts: SystemCheckout[] = []): string {
   return [
     "Fix the defect described below with the smallest correct change.",
     `<task_instructions>\n${safeJson(payload.instructions)}\n</task_instructions>`,
     payload.issue ? `<issue>\n${safeJson({ summary: payload.issue.summary, category: payload.issue.category })}\n</issue>` : "",
+    payload.system && checkouts.length
+      ? `<system>\nThis repo is ${payload.repository.fullName}, part of ${safeJson(payload.system.name)}. These repos of the system are checked out and may be changed if the fix needs it (tests run only in this repo):\n${safeJson(checkouts.map((c) => ({ repository: c.fullName, path: c.path })))}\nService map: ${safeJson(payload.system.service_map)}\n</system>`
+      : "",
     testCommand ? `Verify with run_tests (runs: ${testCommand}).` : "No test command is configured (.fixloop.yml `test`): you cannot run tests; be careful and say so.",
     "When done, return the structured summary. Do not commit; the Action does that.",
   ]
@@ -94,7 +102,7 @@ export async function runFix(payload: TaskPayload, deps: FixDeps): Promise<Resul
     workspace: deps.workspace,
     auth: deps.auth,
     systemPrompt: payload.policy,
-    prompt: buildFixPrompt(payload, cfg.test),
+    prompt: buildFixPrompt(payload, cfg.test, deps.checkouts ?? []),
     builtinTools: FIX_TOOLS,
     mcpServers: cfg.test ? { [TEST_SERVER_NAME]: tests.server() } : undefined,
     mcpToolNames: cfg.test ? TEST_TOOL_NAMES : [],
@@ -114,20 +122,35 @@ export async function runFix(payload: TaskPayload, deps: FixDeps): Promise<Resul
   const summary = redact(parsed.success ? `${parsed.data.summary}\n\n${parsed.data.changed_because}` : "The agent did not return a summary.").slice(0, 4000);
 
   let files;
+  // Hub mode: changes in the system's other repos (each its own git checkout).
+  const others: Array<{ checkout: SystemCheckout; dir: string; files: Awaited<ReturnType<typeof changedFiles>> }> = [];
   try {
     files = await g.changedFiles(deps.workspace);
+    for (const c of deps.checkouts ?? []) {
+      const dir = join(deps.workspace, c.path);
+      const changed = await g.changedFiles(dir);
+      if (changed.length) others.push({ checkout: c, dir, files: changed });
+    }
   } catch (err) {
     return fail("git_error", redact((err as Error).message).slice(0, 1000));
   }
   const notRun: TestOutcome = { status: "not_run", command: cfg.test ?? null, output_excerpt: null };
-  const base = { summary, files_changed: files.slice(0, 200), pr: null };
-  if (files.length === 0) return { attempt, outcome: "succeeded", result: { ...base, status: "no_change", tests: notRun } };
+  const allFiles = [...files, ...others.flatMap((o) => o.files.map((f) => ({ ...f, path: `${o.checkout.fullName}:${f.path}` })))];
+  const base = { summary, files_changed: allFiles.slice(0, 200), pr: null };
+  if (allFiles.length === 0) return { attempt, outcome: "succeeded", result: { ...base, status: "no_change", tests: notRun } };
+  if (others.length && !deps.hubToken) return fail("invalid_input", "Changes in other repos need hub-token (the system's GitHub App or token).");
 
-  const violations = files.map((f) => f.path).filter((p) => deps.guard.isProtected(p));
+  const violations = [
+    ...files.map((f) => f.path).filter((p) => deps.guard.isProtected(p)),
+    ...others.flatMap((o) => o.files.filter((f) => protectedInRepo(f.path)).map((f) => `${o.checkout.fullName}:${f.path}`)),
+  ];
   if (violations.length) {
     return { attempt, outcome: "succeeded", result: { ...base, status: "scope_violation", tests: notRun, violations: violations.slice(0, 50) } };
   }
-  const secretHits = await g.scanDiffForSecrets(deps.workspace);
+  const secretHits = [
+    ...(files.length ? await g.scanDiffForSecrets(deps.workspace) : []),
+    ...(await Promise.all(others.map(async (o) => (await g.scanDiffForSecrets(o.dir)).map((f) => `${o.checkout.fullName}:${f}`)))).flat(),
+  ];
   if (secretHits.length) {
     return { attempt, outcome: "succeeded", result: { ...base, status: "failed", summary: `No PR: the change looks like it contains a secret (${secretHits.slice(0, 5).join(", ")}).\n\n${summary}`.slice(0, 4000), tests: notRun } };
   }
@@ -136,23 +159,65 @@ export async function runFix(payload: TaskPayload, deps: FixDeps): Promise<Resul
   const finalTests = redactDeep(await tests.run());
   const draft = finalTests.status !== "passed";
 
+  // Merge order: the agent's, then this repo, then the rest as listed.
+  const repos = [...(files.length ? [payload.repository.fullName] : []), ...others.map((o) => o.checkout.fullName)];
+  const stated = (parsed.success ? (parsed.data.merge_order ?? []) : []).filter((r) => repos.includes(r));
+  const ordered = [...new Set([...stated, ...repos])];
+  const orderOf = (repo: string) => ordered.indexOf(repo) + 1;
+  const contracts = contractFiles(allFiles.map((f) => f.path));
+  const changeSetNote =
+    (ordered.length > 1 ? `\n\n## Cross-repo fix\nOne change set across ${ordered.length} repos. Merge and deploy in this order:\n${ordered.map((r, i) => `${i + 1}. ${r}`).join("\n")}` : "") +
+    (contracts.length
+      ? `\n\n## Shared contract change\nThese files define an API shape other services rely on. Review with the teams that call it before merging:\n${contracts.map((c) => `- \`${c}\``).join("\n")}`
+      : "");
+
   try {
-    const exists = deps.branchExists ?? ((name: string) => remoteBranchExists(deps.workspace, deps.githubToken, payload.repository.fullName, name));
-    const branch = await g.uniqueBranch(exists, branchName(payload.task.id, payload.issue?.summary), payload.repository.defaultBranch);
     const title = `Fixloop: ${(payload.issue?.summary ?? "automated fix").slice(0, 80)}`;
-    await g.commitAndPush(deps.workspace, deps.githubToken, payload.repository.fullName, branch, `${title}\n\nFixloop task ${payload.task.id}`);
-    const pr = await g.createPullRequest(deps.githubToken, payload.repository.fullName, {
-      title,
-      body: prBody(payload, summary, finalTests, files),
-      head: branch,
-      base: payload.task.baseBranch,
-      draft,
-    });
-    deps.reporter.event("progress", `Opened ${draft ? "draft " : ""}PR #${pr.number}`);
+    const exists = (cwd: string, token: string, repo: string) => (name: string) =>
+      deps.branchExists ? deps.branchExists(name, repo) : remoteBranchExists(cwd, token, repo, name);
+    const prs: Array<{ repository: string; number: number; url: string; branch: string; merge_order: number }> = [];
+    let mainPr: { number: number; url: string; branch: string; draft: boolean } | null = null;
+    if (files.length) {
+      const branch = await g.uniqueBranch(exists(deps.workspace, deps.githubToken, payload.repository.fullName), branchName(payload.task.id, payload.issue?.summary), payload.repository.defaultBranch);
+      await g.commitAndPush(deps.workspace, deps.githubToken, payload.repository.fullName, branch, `${title}\n\nFixloop task ${payload.task.id}`);
+      const pr = await g.createPullRequest(deps.githubToken, payload.repository.fullName, {
+        title,
+        body: prBody(payload, summary, finalTests, files) + changeSetNote,
+        head: branch,
+        base: payload.task.baseBranch,
+        draft,
+      });
+      mainPr = { number: pr.number, url: pr.url, branch, draft };
+      prs.push({ repository: payload.repository.fullName, number: pr.number, url: pr.url, branch, merge_order: orderOf(payload.repository.fullName) });
+      deps.reporter.event("progress", `Opened ${draft ? "draft " : ""}PR #${pr.number}`);
+    }
+    for (const o of others) {
+      const repo = o.checkout.fullName;
+      const branch = await g.uniqueBranch(exists(o.dir, deps.hubToken!, repo), branchName(payload.task.id, payload.issue?.summary), o.checkout.defaultBranch);
+      await g.commitAndPush(o.dir, deps.hubToken!, repo, branch, `${title}\n\nFixloop task ${payload.task.id}`);
+      // Tests ran only in the main repo: the other PRs open as drafts unless those passed.
+      const pr = await g.createPullRequest(deps.hubToken!, repo, {
+        title,
+        body: prBody(payload, summary, finalTests, o.files) + changeSetNote,
+        head: branch,
+        base: o.checkout.defaultBranch,
+        draft,
+      });
+      prs.push({ repository: repo, number: pr.number, url: pr.url, branch, merge_order: orderOf(repo) });
+      deps.reporter.event("progress", `Opened ${draft ? "draft " : ""}PR #${pr.number} in ${repo}`);
+    }
     return {
       attempt,
       outcome: "succeeded",
-      result: { ...base, status: draft && finalTests.status === "failed" ? "tests_failed" : "pr_opened", tests: finalTests, pr: { number: pr.number, url: pr.url, branch, draft } },
+      result: {
+        ...base,
+        status: draft && finalTests.status === "failed" ? "tests_failed" : "pr_opened",
+        tests: finalTests,
+        // This repo's PR; PRs in other repos of the system are in pull_requests.
+        pr: mainPr,
+        ...(prs.length > 1 || others.length ? { pull_requests: prs } : {}),
+        ...(contracts.length ? { contract_changes: contracts } : {}),
+      },
     };
   } catch (err) {
     const message = redact((err as Error).message).slice(0, 1500);

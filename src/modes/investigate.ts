@@ -7,7 +7,8 @@ import { redact } from "../redact.js";
 import type { Reporter } from "../reporter.js";
 import type { RepoConfig } from "../repo-config.js";
 import { ReadOnlyDb } from "../sql/database.js";
-import { SQL_SERVER_NAME, SQL_TOOL_NAMES, SqlToolbox } from "../tools/sql-tools.js";
+import { SQL_SERVER_NAME, SQL_TOOL_NAMES, SqlToolbox, type NamedDb } from "../tools/sql-tools.js";
+import type { SystemCheckout } from "../system.js";
 
 export const INVESTIGATE_TOOLS = ["Read", "Glob", "Grep"];
 const DEFAULT_MODEL = "claude-opus-5-5";
@@ -15,7 +16,7 @@ const DEFAULT_MODEL = "claude-opus-5-5";
 /** JSON that can't close the surrounding XML-ish tag. */
 const safeJson = (v: unknown) => JSON.stringify(v, null, 1).replace(/</g, "\\u003c");
 
-export function buildInvestigatePrompt(payload: TaskPayload, hasDatabase: boolean): string {
+export function buildInvestigatePrompt(payload: TaskPayload, hasDatabase: boolean, checkouts: SystemCheckout[] = [], databaseNames: string[] = []): string {
   const parts = [
     "Investigate the support issue below and produce the structured result.",
     `<task_instructions>\n${safeJson(payload.instructions)}\n</task_instructions>`,
@@ -34,9 +35,24 @@ export function buildInvestigatePrompt(payload: TaskPayload, hasDatabase: boolea
   if (payload.otherRepositories.length) {
     parts.push(`<other_repositories>\nUse a full name from here for suggested_fix_repo if the defect is in one of them.\n${safeJson(payload.otherRepositories)}\n</other_repositories>`);
   }
+  if (payload.system) {
+    const local = new Map(checkouts.map((c) => [c.fullName, c.path]));
+    parts.push(
+      `<system>\nThis repository is part of the product below. "checked_out_at" is where a repo is readable in this job (null = not available here).\n${safeJson({
+        name: payload.system.name,
+        description: payload.system.description,
+        hub: payload.system.hub && checkouts.length > 0,
+        repositories: payload.system.repositories.map((r) => ({ ...r, checked_out_at: local.get(r.full_name) ?? null })),
+        service_map: payload.system.service_map,
+        databases: payload.system.databases,
+      })}\n</system>`,
+    );
+  }
   parts.push(
     hasDatabase
-      ? "You have describe_schema and sql_query for the database, and Read/Glob/Grep for this repository."
+      ? databaseNames.length > 1
+        ? `You have describe_schema and sql_query for these databases (pass "database"): ${databaseNames.join(", ")}. And Read/Glob/Grep for the code.`
+        : "You have describe_schema and sql_query for the database, and Read/Glob/Grep for this repository."
       : "No database is configured for this job: investigate from the code only, and say so in the diagnosis.",
     `The draft_reply must be at most ${payload.limits.draftReplyChars} characters.`,
   );
@@ -79,12 +95,16 @@ export interface InvestigateDeps {
   workspace: string;
   auth: ModelAuth;
   databaseUrl: string;
+  /** A system's named databases (workflow input "databases"). */
+  databases?: Array<{ name: string; url: string }>;
+  /** The system's other repos cloned for this job (hub mode). */
+  checkouts?: SystemCheckout[];
   config: RepoConfig;
   guard: PathGuard;
   reporter: Reporter;
   queryImpl?: AgentRunOptions["queryImpl"];
   /** Test seam for the database. */
-  dbFactory?: (url: string) => ReadOnlyDb;
+  dbFactory?: (url: string, rules?: { schemas: string[]; redactColumns: string[] }) => ReadOnlyDb;
 }
 
 export async function runInvestigate(payload: TaskPayload, deps: InvestigateDeps): Promise<ResultBody> {
@@ -93,10 +113,45 @@ export async function runInvestigate(payload: TaskPayload, deps: InvestigateDeps
   let db: ReadOnlyDb | null = null;
   let toolbox: SqlToolbox | null = null;
 
-  if (deps.databaseUrl) {
-    db = deps.dbFactory
-      ? deps.dbFactory(deps.databaseUrl)
-      : new ReadOnlyDb(deps.databaseUrl, { schemas: cfg.schemas, rowLimit: cfg.row_limit, statementTimeoutMs: cfg.statement_timeout_ms, redactColumns: cfg.redact_columns });
+  const named = deps.databases ?? [];
+  const opened: ReadOnlyDb[] = [];
+  // A named database can have its own schemas, tables and redaction (.fixloop.yml databases.<name>).
+  const rules = (name?: string) => {
+    const own = name ? deps.config.databases?.[name] : undefined;
+    return { schemas: own?.schemas ?? cfg.schemas, allowedTables: own?.allowed_tables ?? cfg.allowed_tables, redactColumns: own?.redact_columns ?? cfg.redact_columns };
+  };
+  const open = (url: string, name?: string) => {
+    const r = rules(name);
+    return deps.dbFactory
+      ? deps.dbFactory(url, { schemas: r.schemas, redactColumns: r.redactColumns })
+      : new ReadOnlyDb(url, { schemas: r.schemas, rowLimit: cfg.row_limit, statementTimeoutMs: cfg.statement_timeout_ms, redactColumns: r.redactColumns });
+  };
+  const policy = { schemas: cfg.schemas, allowedTables: cfg.allowed_tables };
+  if (named.length) {
+    // A system's databases; the repo's own database-url joins as "main".
+    const list: NamedDb[] = [];
+    const descriptions = new Map((payload.system?.databases ?? []).map((d) => [d.name, d.description]));
+    for (const d of [...(deps.databaseUrl ? [{ name: "main", url: deps.databaseUrl }] : []), ...named.filter((n) => n.name !== "main")]) {
+      const conn = open(d.url, d.name === "main" ? undefined : d.name);
+      const r = rules(d.name === "main" ? undefined : d.name);
+      try {
+        await conn.connect();
+        await conn.ping();
+        opened.push(conn);
+        list.push({ name: d.name, db: conn, policy: { schemas: r.schemas, allowedTables: r.allowedTables }, description: descriptions.get(d.name) ?? null });
+      } catch (err) {
+        // One unreachable database doesn't stop the others.
+        deps.reporter.event("warning", `Database "${d.name}" not reachable: ${scrub((err as Error).message, 300)}`);
+      }
+    }
+    if (list.length) {
+      toolbox = new SqlToolbox(list, null, deps.config.share_query_results);
+      deps.reporter.event("progress", `Databases connected (read-only): ${toolbox.names.join(", ")}`);
+    } else {
+      return { attempt, outcome: "failed", failure: { category: "database_error", summary: "None of the databases could be reached" } };
+    }
+  } else if (deps.databaseUrl) {
+    db = open(deps.databaseUrl);
     try {
       await db.connect();
       await db.ping();
@@ -107,7 +162,7 @@ export async function runInvestigate(payload: TaskPayload, deps: InvestigateDeps
         failure: { category: "database_error", summary: `Could not connect to the database: ${scrub((err as Error).message, 400)}` },
       };
     }
-    toolbox = new SqlToolbox(db, { schemas: cfg.schemas, allowedTables: cfg.allowed_tables }, deps.config.share_query_results);
+    toolbox = new SqlToolbox(db, policy, deps.config.share_query_results);
     deps.reporter.event("progress", "Database connected (read-only)");
   } else {
     deps.reporter.event("warning", "No database-url configured: investigating from code only");
@@ -120,7 +175,7 @@ export async function runInvestigate(payload: TaskPayload, deps: InvestigateDeps
         workspace: deps.workspace,
         auth: deps.auth,
         systemPrompt: payload.policy,
-        prompt: buildInvestigatePrompt(payload, Boolean(toolbox)),
+        prompt: buildInvestigatePrompt(payload, Boolean(toolbox), deps.checkouts ?? [], toolbox?.names ?? []),
         builtinTools: INVESTIGATE_TOOLS,
         mcpServers: toolbox ? { [SQL_SERVER_NAME]: toolbox.server() } : undefined,
         mcpToolNames: toolbox ? SQL_TOOL_NAMES : [],
@@ -165,12 +220,16 @@ export async function runInvestigate(payload: TaskPayload, deps: InvestigateDeps
             draft_if_verified: checked.identity.draft_if_verified ? scrub(checked.identity.draft_if_verified, payload.limits.draftReplyChars) : null,
           }
         : null,
+      // Hand-over to another repo of the system (used when there is no hub access).
+      continue_in_repo: checked.continue_in_repo && payload.system?.repositories.some((r) => r.full_name === checked.continue_in_repo) ? checked.continue_in_repo : null,
+      handoff_notes: checked.continue_in_repo && checked.handoff_notes ? scrub(checked.handoff_notes, 3000) : null,
       queries: queries.map((q) => ({ ...q, sql: scrub(q.sql, 4000), error: q.error ? scrub(q.error, 500) : null })),
       files_examined: [...filesRead].slice(0, 200),
     };
     return { attempt, outcome: "succeeded", result: fitToSize(result, payload.limits.resultBytes - 2048) };
   } finally {
     await db?.close();
+    for (const c of opened) await c.close();
   }
 }
 

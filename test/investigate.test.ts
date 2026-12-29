@@ -186,4 +186,35 @@ describe("runInvestigate", () => {
     expect(res).toMatchObject({ outcome: "failed", failure: { category: "database_error" } });
     expect(JSON.stringify(res)).not.toContain("topsecret");
   });
+  it("each named database gets its own schemas and redaction from .fixloop.yml; the rest fall back to database", async () => {
+    const seen: Array<{ url: string; rules?: { schemas: string[]; redactColumns: string[] } }> = [];
+    const config = repoConfigSchema.parse({
+      database: { redact_columns: ["*.email"] },
+      databases: { risk: { schemas: ["scoring"], redact_columns: ["scores.reason"] } },
+    });
+    const res = await runInvestigate(payload(), {
+      workspace: ws,
+      auth: { kind: "api_key", value: "k" },
+      databaseUrl: "postgres://ro:a@main:5432/app",
+      databases: [
+        { name: "risk", url: "postgres://ro:b@risk:5432/risk" },
+        { name: "accounts", url: "postgres://ro:c@acc:5432/acc" },
+      ],
+      config,
+      guard: new PathGuard(ws),
+      reporter,
+      dbFactory: (url, rules) => {
+        seen.push({ url, rules });
+        return new FakeDb() as unknown as ReadOnlyDb;
+      },
+      queryImpl: fakeQuery([success(goodOutput)]),
+    });
+    expect(res.outcome).not.toBe("failed");
+    expect(seen).toEqual([
+      { url: "postgres://ro:a@main:5432/app", rules: { schemas: ["public"], redactColumns: ["*.email"] } },
+      { url: "postgres://ro:b@risk:5432/risk", rules: { schemas: ["scoring"], redactColumns: ["scores.reason"] } },
+      { url: "postgres://ro:c@acc:5432/acc", rules: { schemas: ["public"], redactColumns: ["*.email"] } },
+    ]);
+    expect(() => repoConfigSchema.parse({ databases: { "Bad-Name": {} } })).toThrow();
+  });
 });

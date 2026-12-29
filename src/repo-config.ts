@@ -21,6 +21,16 @@ export const BUILTIN_PROTECTED_PATHS = [
 ];
 
 const ident = z.string().regex(/^[A-Za-z_][A-Za-z0-9_$]*$/, "must be a plain SQL identifier");
+const tableName = z.string().regex(/^([A-Za-z_][A-Za-z0-9_$]*\.)?[A-Za-z_][A-Za-z0-9_$]*$/);
+const columnRule = z.string().regex(/^(\*|[A-Za-z_][A-Za-z0-9_$]*)\.(\*|[A-Za-z_][A-Za-z0-9_$]*)$/);
+// Rules for one of a system's extra databases (by its name). Anything left out comes from `database`.
+const namedDatabase = z
+  .object({
+    schemas: z.array(ident).min(1).max(20).optional(),
+    allowed_tables: z.array(tableName).max(500).optional(),
+    redact_columns: z.array(columnRule).max(500).optional(),
+  })
+  .strict();
 
 export const repoConfigSchema = z
   .object({
@@ -33,13 +43,15 @@ export const repoConfigSchema = z
     database: z
       .object({
         schemas: z.array(ident).min(1).max(20).default(["public"]),
-        allowed_tables: z.array(z.string().regex(/^([A-Za-z_][A-Za-z0-9_$]*\.)?[A-Za-z_][A-Za-z0-9_$]*$/)).max(500).default([]),
-        redact_columns: z.array(z.string().regex(/^(\*|[A-Za-z_][A-Za-z0-9_$]*)\.(\*|[A-Za-z_][A-Za-z0-9_$]*)$/)).max(500).default([]),
+        allowed_tables: z.array(tableName).max(500).default([]),
+        redact_columns: z.array(columnRule).max(500).default([]),
         row_limit: z.number().int().min(1).max(200).default(50),
         statement_timeout_ms: z.number().int().min(100).max(30000).default(5000),
       })
       .strict()
       .prefault({}),
+    /** Per-database rules for a system's extra databases, e.g. databases.risk.redact_columns. */
+    databases: z.record(z.string().regex(/^[a-z][a-z0-9_]{0,30}$/), namedDatabase).default({}),
     share_query_results: z.boolean().default(false),
   })
   .strict();

@@ -22,9 +22,11 @@ const schema = z
     FIXLOOP_CLAUDE_CODE_OAUTH_TOKEN: z.string().default("").transform((s) => s.trim()),
     FIXLOOP_DATABASE_URL: z.string().default(""),
     FIXLOOP_GITHUB_TOKEN: z.string().default(""),
+    FIXLOOP_HUB_TOKEN: z.string().default("").transform((s) => s.trim()),
+    FIXLOOP_DATABASES: z.string().default(""),
   })
   .superRefine((v, ctx) => {
-    if (v.FIXLOOP_MODE === "fix" && v.FIXLOOP_DATABASE_URL) {
+    if (v.FIXLOOP_MODE === "fix" && (v.FIXLOOP_DATABASE_URL || parseDatabases(v.FIXLOOP_DATABASES).length)) {
       ctx.addIssue({ code: "custom", path: ["database-url"], message: "must not be set in fix mode (fix jobs never get database access)" });
     }
     if (!v.FIXLOOP_ANTHROPIC_API_KEY && !v.FIXLOOP_CLAUDE_CODE_OAUTH_TOKEN) {
@@ -40,11 +42,25 @@ export interface Inputs {
   modelAuth: ModelAuth;
   databaseUrl: string;
   githubToken: string;
+  /** Hub mode: reads (investigate) or changes (fix) the system's other repos. */
+  hubToken: string;
+  /** A system's named read-only databases. */
+  databases: Array<{ name: string; url: string }>;
+}
+
+/** "name=url" lines (from the workflow's databases input). Empty values (unset secrets) are skipped. */
+export function parseDatabases(text: string): Array<{ name: string; url: string }> {
+  const out: Array<{ name: string; url: string }> = [];
+  for (const line of text.split(/\r?\n/)) {
+    const m = /^\s*([a-z][a-z0-9_]{0,30})\s*=\s*(\S.*?)\s*$/.exec(line);
+    if (m && !out.some((d) => d.name === m[1])) out.push({ name: m[1]!, url: m[2]! });
+  }
+  return out;
 }
 
 export class InputError extends Error {}
 
-const SECRET_INPUTS = ["FIXLOOP_ANTHROPIC_API_KEY", "FIXLOOP_CLAUDE_CODE_OAUTH_TOKEN", "FIXLOOP_DATABASE_URL", "FIXLOOP_GITHUB_TOKEN"] as const;
+const SECRET_INPUTS = ["FIXLOOP_ANTHROPIC_API_KEY", "FIXLOOP_CLAUDE_CODE_OAUTH_TOKEN", "FIXLOOP_DATABASE_URL", "FIXLOOP_GITHUB_TOKEN", "FIXLOOP_HUB_TOKEN"] as const;
 
 export function readInputs(env: NodeJS.ProcessEnv = process.env): Inputs {
   // Mask before validating, so even an error path can't print them.
@@ -54,6 +70,10 @@ export function readInputs(env: NodeJS.ProcessEnv = process.env): Inputs {
       core.setSecret(v);
       addSecret(v);
     }
+  }
+  for (const d of parseDatabases(env.FIXLOOP_DATABASES ?? "")) {
+    core.setSecret(d.url);
+    addSecret(d.url);
   }
   const parsed = schema.safeParse(env);
   if (!parsed.success) {
@@ -73,5 +93,7 @@ export function readInputs(env: NodeJS.ProcessEnv = process.env): Inputs {
     modelAuth,
     databaseUrl: v.FIXLOOP_DATABASE_URL,
     githubToken: v.FIXLOOP_GITHUB_TOKEN,
+    hubToken: v.FIXLOOP_HUB_TOKEN,
+    databases: parseDatabases(v.FIXLOOP_DATABASES),
   };
 }

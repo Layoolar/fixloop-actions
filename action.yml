@@ -34,6 +34,14 @@ inputs:
     description: Token used to push the fix branch and open the PR. Fix mode only.
     required: false
     default: ""
+  hub-token:
+    description: "Hub mode: a token that reads (investigate) or changes (fix) the other repos of this repo's system. From your own GitHub App (actions/create-github-app-token) or a fine-grained token secret. Never logged."
+    required: false
+    default: ""
+  databases:
+    description: "A system's extra read-only databases, one per line as name=url, each url from a secret such as FIXLOOP_DB_ACCOUNTS. Investigate mode only. Never logged."
+    required: false
+    default: ""
 
 # Composite on purpose: the Claude Agent SDK runs a native Claude Code binary that ships as a
 # per-platform npm package and cannot be bundled into dist/. Step 1 installs exactly the pinned
@@ -69,3 +77,5 @@ runs:
         FIXLOOP_CLAUDE_CODE_OAUTH_TOKEN: ${{ inputs.claude-code-oauth-token }}
         FIXLOOP_DATABASE_URL: ${{ inputs.database-url }}
         FIXLOOP_GITHUB_TOKEN: ${{ inputs.github-token }}
+        FIXLOOP_HUB_TOKEN: ${{ inputs.hub-token }}
+        FIXLOOP_DATABASES: ${{ inputs.databases }}
