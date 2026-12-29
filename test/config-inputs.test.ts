@@ -55,12 +55,12 @@ describe("inputs", () => {
     expect(i).toMatchObject({ attempt: 1, mode: "investigate", apiUrl: "https://api.example.test" });
   });
 
-  it("takes an API key, a Claude subscription token, or both (the token wins), and masks the token", () => {
+  it("takes an API key, a Claude subscription token, or both (the API key wins), and masks the token", () => {
     expect(readInputs({ ...baseEnv }).modelAuth).toEqual({ kind: "api_key", value: "sk-ant-test-key-123456" });
     const token = "sk-ant-oat01-subscription-token-abc";
     const onlyToken = readInputs({ ...baseEnv, FIXLOOP_ANTHROPIC_API_KEY: "", FIXLOOP_CLAUDE_CODE_OAUTH_TOKEN: token });
     expect(onlyToken.modelAuth).toEqual({ kind: "subscription_token", value: token });
-    expect(readInputs({ ...baseEnv, FIXLOOP_CLAUDE_CODE_OAUTH_TOKEN: token }).modelAuth.kind).toBe("subscription_token");
+    expect(readInputs({ ...baseEnv, FIXLOOP_CLAUDE_CODE_OAUTH_TOKEN: token }).modelAuth.kind).toBe("api_key");
     expect(redact(`leak ${token}`)).not.toContain("subscription-token-abc");
     expect(() => readInputs({ ...baseEnv, FIXLOOP_ANTHROPIC_API_KEY: "  " })).toThrow(/CLAUDE_CODE_OAUTH_TOKEN/);
   });

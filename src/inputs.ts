@@ -81,10 +81,11 @@ export function readInputs(env: NodeJS.ProcessEnv = process.env): Inputs {
     throw new InputError(`Invalid inputs: ${problems.join("; ")}`);
   }
   const v = parsed.data;
-  // A subscription token is an explicit opt-in, so it wins when an org-wide API key secret also exists.
-  const modelAuth: ModelAuth = v.FIXLOOP_CLAUDE_CODE_OAUTH_TOKEN
-    ? { kind: "subscription_token", value: v.FIXLOOP_CLAUDE_CODE_OAUTH_TOKEN }
-    : { kind: "api_key", value: v.FIXLOOP_ANTHROPIC_API_KEY };
+  // The customer's own API key is the default (they own the spend). A Claude subscription token is
+  // used only when no API key is set: using it in a paid product needs Anthropic's approval.
+  const modelAuth: ModelAuth = v.FIXLOOP_ANTHROPIC_API_KEY
+    ? { kind: "api_key", value: v.FIXLOOP_ANTHROPIC_API_KEY }
+    : { kind: "subscription_token", value: v.FIXLOOP_CLAUDE_CODE_OAUTH_TOKEN };
   return {
     taskId: v.FIXLOOP_TASK_ID,
     attempt: v.FIXLOOP_ATTEMPT,

@@ -6,9 +6,9 @@
 #   <FIXLOOP_API_URL>     the Fixloop API URL shown on your Setup page
 #
 # Secrets (Settings -> Secrets and variables -> Actions):
-#   Claude, one of (if both are set, the subscription token is used):
-#     CLAUDE_CODE_OAUTH_TOKEN  your Claude subscription (Pro, Max, Team, Enterprise): run `claude setup-token`
-#     ANTHROPIC_API_KEY        an Anthropic API key (an organization secret works for every repo)
+#   Claude, one of (if both are set, the API key is used):
+#     CLAUDE_CODE_OAUTH_TOKEN  a Claude subscription (needs Anthropic's approval for a paid product): run `claude setup-token`
+#     ANTHROPIC_API_KEY        your Anthropic API key, the default (an organization secret works for every repo)
 #   FIXLOOP_DATABASE_URL   read-only Postgres URL, in the investigation-home repo only
 #   Optional variable FIXLOOP_RUNS_ON: your own runners, e.g. ["self-hosted","linux"] (`npx fixloop runner`). Default: GitHub's ubuntu-latest.
 name: Fixloop

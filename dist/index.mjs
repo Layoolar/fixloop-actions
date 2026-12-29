@@ -62158,7 +62158,7 @@ function readInputs(env = process.env) {
     throw new InputError(`Invalid inputs: ${problems.join("; ")}`);
   }
   const v5 = parsed.data;
-  const modelAuth = v5.FIXLOOP_CLAUDE_CODE_OAUTH_TOKEN ? { kind: "subscription_token", value: v5.FIXLOOP_CLAUDE_CODE_OAUTH_TOKEN } : { kind: "api_key", value: v5.FIXLOOP_ANTHROPIC_API_KEY };
+  const modelAuth = v5.FIXLOOP_ANTHROPIC_API_KEY ? { kind: "api_key", value: v5.FIXLOOP_ANTHROPIC_API_KEY } : { kind: "subscription_token", value: v5.FIXLOOP_CLAUDE_CODE_OAUTH_TOKEN };
   return {
     taskId: v5.FIXLOOP_TASK_ID,
     attempt: v5.FIXLOOP_ATTEMPT,

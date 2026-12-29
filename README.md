@@ -14,7 +14,7 @@ Fixloop's servers never receive your source code, your database password, your A
    - Claude, one of:
      - `CLAUDE_CODE_OAUTH_TOKEN`: use your Claude subscription. Run `claude setup-token` on your machine (needs Pro, Max, Team or Enterprise) and paste the token. It lasts one year, and runs count against the usage limits of the person who made it.
      - `ANTHROPIC_API_KEY`: an API key, billed per use. An org secret works for every repo.
-     - If both are set, the subscription token is used.
+     - If both are set, the API key is used. The API key is the default: you own the spend. Using a subscription token in a paid product needs Anthropic's approval.
    - `FIXLOOP_DATABASE_URL` in the investigation-home repo only. Use a **read-only** database user.
 3. Optional: add `.fixloop.yml` to the repo root.
 
