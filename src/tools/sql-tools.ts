@@ -2,7 +2,7 @@ import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import type { QueryRecord } from "../contract.js";
 import { redact } from "../redact.js";
-import type { ReadOnlyDb } from "../sql/database.js";
+import type { Database } from "../sql/database.js";
 import { checkSql, type SqlPolicy } from "../sql/guard.js";
 
 export const SQL_SERVER_NAME = "fixloop";
@@ -17,7 +17,7 @@ const text = (t: string, isError = false) => ({ content: [{ type: "text" as cons
  */
 export interface NamedDb {
   name: string;
-  db: ReadOnlyDb;
+  db: Database;
   policy: SqlPolicy;
   description?: string | null;
 }
@@ -27,7 +27,7 @@ export class SqlToolbox {
   private readonly dbs: NamedDb[];
 
   /** One database (the repo's own), or a system's named databases. */
-  constructor(db: ReadOnlyDb | NamedDb[], policy: SqlPolicy | null, private readonly shareRows: boolean) {
+  constructor(db: Database | NamedDb[], policy: SqlPolicy | null, private readonly shareRows: boolean) {
     this.dbs = Array.isArray(db) ? db : [{ name: "main", db, policy: policy! }];
   }
 

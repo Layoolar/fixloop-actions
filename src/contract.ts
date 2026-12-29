@@ -75,7 +75,7 @@ export const investigationModelOutput = z.object({
     .array(
       z.object({
         statement: z.string().max(1500),
-        evidence: z.array(z.object({ type: z.enum(["sql", "code"]), ref: z.string().max(500) })).max(10),
+        evidence: z.array(z.object({ type: z.enum(["sql", "code", "log"]), ref: z.string().max(500) })).max(10),
       }),
     )
     .max(25),
@@ -131,6 +131,16 @@ export interface QueryRecord {
   rows?: Array<Record<string, unknown>>;
   /** Which named database (systems with several). */
   database?: string | null;
+}
+
+/** A log or error search run in this job (step 8). */
+export interface LogQueryRecord {
+  id: string;
+  source: "sentry" | "datadog" | "cloudwatch" | "loki";
+  query: string;
+  count: number;
+  duration_ms: number;
+  error: string | null;
 }
 
 export type ResultBody =

@@ -1,4 +1,4 @@
-// Bundles src/main.ts into dist/index.mjs. dist/ is committed so GitHub can run it directly.
+// Bundles src/main.ts into dist/index.mjs and src/connector/main.ts into dist/connector.mjs. dist/ is committed so GitHub can run it directly.
 // Also checks that runtime-version.txt matches the installed Agent SDK, so the native
 // binary installed on the runner always matches the bundled SDK code.
 import { build } from "esbuild";
@@ -28,6 +28,23 @@ await build({
     js: "import { createRequire as __fixloopCreateRequire } from 'node:module'; const require = __fixloopCreateRequire(import.meta.url);",
   },
   // pg optionally requires pg-native; we never use it.
+  external: ["pg-native"],
+  logLevel: "info",
+});
+
+// The database connector container (connector/Dockerfile): the same SQL guard and read-only
+// runner, without the agent.
+await build({
+  entryPoints: ["src/connector/main.ts"],
+  outfile: "dist/connector.mjs",
+  bundle: true,
+  platform: "node",
+  format: "esm",
+  target: "node20",
+  legalComments: "eof",
+  banner: {
+    js: "import { createRequire as __fixloopCreateRequire } from 'node:module'; const require = __fixloopCreateRequire(import.meta.url);",
+  },
   external: ["pg-native"],
   logLevel: "info",
 });

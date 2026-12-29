@@ -22,6 +22,7 @@ export const BUILTIN_PROTECTED_PATHS = [
 
 const ident = z.string().regex(/^[A-Za-z_][A-Za-z0-9_$]*$/, "must be a plain SQL identifier");
 const tableName = z.string().regex(/^([A-Za-z_][A-Za-z0-9_$]*\.)?[A-Za-z_][A-Za-z0-9_$]*$/);
+const slug = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,99}$/i, "must be a slug");
 const columnRule = z.string().regex(/^(\*|[A-Za-z_][A-Za-z0-9_$]*)\.(\*|[A-Za-z_][A-Za-z0-9_$]*)$/);
 // Rules for one of a system's extra databases (by its name). Anything left out comes from `database`.
 const namedDatabase = z
@@ -55,6 +56,42 @@ export const repoConfigSchema = z
     /** Per-database rules for a system's extra databases, e.g. databases.risk.redact_columns. */
     databases: z.record(z.string().regex(/^[a-z][a-z0-9_]{0,30}$/), namedDatabase).default({}),
     share_query_results: z.boolean().default(false),
+    /** Read-only log and error sources for investigations (keys come from the log-secrets input). */
+    logs: z
+      .object({
+        lookback_hours: z.number().int().min(1).max(168).default(24),
+        sentry: z
+          .object({
+            org: slug,
+            projects: z.array(slug).max(20).default([]),
+            url: z.string().url().startsWith("https://").default("https://sentry.io"),
+          })
+          .strict()
+          .optional(),
+        datadog: z
+          .object({
+            site: z.enum(["datadoghq.com", "us3.datadoghq.com", "us5.datadoghq.com", "datadoghq.eu", "ap1.datadoghq.com", "ddog-gov.com"]).default("datadoghq.com"),
+            query: z.string().max(300).default(""),
+          })
+          .strict()
+          .optional(),
+        cloudwatch: z
+          .object({
+            region: z.string().regex(/^[a-z]{2}(-[a-z]+)+-\d$/, "must be an AWS region like eu-west-1"),
+            log_groups: z.array(z.string().min(1).max(512)).min(1).max(10),
+          })
+          .strict()
+          .optional(),
+        loki: z
+          .object({
+            url: z.string().url().startsWith("https://"),
+            selector: z.string().min(2).max(300).regex(/^\{.*\}$/, "must be a LogQL stream selector like {app=\"api\"}"),
+          })
+          .strict()
+          .optional(),
+      })
+      .strict()
+      .prefault({}),
   })
   .strict();
 

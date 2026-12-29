@@ -24,10 +24,14 @@ const schema = z
     FIXLOOP_GITHUB_TOKEN: z.string().default(""),
     FIXLOOP_HUB_TOKEN: z.string().default("").transform((s) => s.trim()),
     FIXLOOP_DATABASES: z.string().default(""),
+    FIXLOOP_LOG_SECRETS: z.string().default(""),
   })
   .superRefine((v, ctx) => {
     if (v.FIXLOOP_MODE === "fix" && (v.FIXLOOP_DATABASE_URL || parseDatabases(v.FIXLOOP_DATABASES).length)) {
       ctx.addIssue({ code: "custom", path: ["database-url"], message: "must not be set in fix mode (fix jobs never get database access)" });
+    }
+    if (v.FIXLOOP_MODE === "fix" && Object.keys(parseLogSecrets(v.FIXLOOP_LOG_SECRETS)).length) {
+      ctx.addIssue({ code: "custom", path: ["log-secrets"], message: "must not be set in fix mode (fix jobs never get log access)" });
     }
     if (!v.FIXLOOP_ANTHROPIC_API_KEY && !v.FIXLOOP_CLAUDE_CODE_OAUTH_TOKEN) {
       ctx.addIssue({ code: "custom", path: ["claude credential"], message: MISSING_AUTH });
@@ -46,6 +50,21 @@ export interface Inputs {
   hubToken: string;
   /** A system's named read-only databases. */
   databases: Array<{ name: string; url: string }>;
+  /** Keys for log and error sources (investigate only). */
+  logSecrets: LogSecrets;
+}
+
+export const LOG_SECRET_NAMES = ["SENTRY_AUTH_TOKEN", "DATADOG_API_KEY", "DATADOG_APP_KEY", "LOKI_TOKEN", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN"] as const;
+export type LogSecrets = Partial<Record<(typeof LOG_SECRET_NAMES)[number], string>>;
+
+/** "NAME=value" lines from the log-secrets input. Unknown names and empty values (unset secrets) are skipped. */
+export function parseLogSecrets(text: string): LogSecrets {
+  const out: LogSecrets = {};
+  for (const line of text.split(/\r?\n/)) {
+    const m = /^\s*([A-Z_]+)\s*=\s*(\S.*?)\s*$/.exec(line);
+    if (m && (LOG_SECRET_NAMES as readonly string[]).includes(m[1]!)) out[m[1] as keyof LogSecrets] = m[2]!;
+  }
+  return out;
 }
 
 /** "name=url" lines (from the workflow's databases input). Empty values (unset secrets) are skipped. */
@@ -75,6 +94,13 @@ export function readInputs(env: NodeJS.ProcessEnv = process.env): Inputs {
     core.setSecret(d.url);
     addSecret(d.url);
   }
+  for (const [name, value] of Object.entries(parseLogSecrets(env.FIXLOOP_LOG_SECRETS ?? ""))) {
+    // Key ids aren't secret, but masking them costs nothing.
+    if (value && name !== "AWS_ACCESS_KEY_ID") {
+      core.setSecret(value);
+      addSecret(value);
+    }
+  }
   const parsed = schema.safeParse(env);
   if (!parsed.success) {
     const problems = parsed.error.issues.map((i) => `${i.path.join(".").replace(/^FIXLOOP_/, "").toLowerCase()}: ${i.message}`);
@@ -96,5 +122,6 @@ export function readInputs(env: NodeJS.ProcessEnv = process.env): Inputs {
     githubToken: v.FIXLOOP_GITHUB_TOKEN,
     hubToken: v.FIXLOOP_HUB_TOKEN,
     databases: parseDatabases(v.FIXLOOP_DATABASES),
+    logSecrets: parseLogSecrets(v.FIXLOOP_LOG_SECRETS),
   };
 }

@@ -3,7 +3,8 @@ import type { ResultBody, TaskPayload } from "../contract.js";
 import type { PathGuard } from "../guards/paths.js";
 import { redact } from "../redact.js";
 import type { RepoConfig } from "../repo-config.js";
-import { ReadOnlyDb } from "../sql/database.js";
+import { openDatabase } from "../sql/connector-client.js";
+import type { Database } from "../sql/database.js";
 
 export interface ConnectionTestDeps {
   workspace: string;
@@ -12,7 +13,7 @@ export interface ConnectionTestDeps {
   config: RepoConfig;
   guard: PathGuard;
   queryImpl?: AgentRunOptions["queryImpl"];
-  dbFactory?: (url: string) => ReadOnlyDb;
+  dbFactory?: (url: string) => Database;
 }
 
 /**
@@ -50,7 +51,7 @@ export async function runConnectionTest(payload: TaskPayload, deps: ConnectionTe
     const c = deps.config.database;
     const db = deps.dbFactory
       ? deps.dbFactory(deps.databaseUrl)
-      : new ReadOnlyDb(deps.databaseUrl, { schemas: c.schemas, rowLimit: c.row_limit, statementTimeoutMs: c.statement_timeout_ms, redactColumns: c.redact_columns });
+      : openDatabase(deps.databaseUrl, { schemas: c.schemas, rowLimit: c.row_limit, statementTimeoutMs: c.statement_timeout_ms, redactColumns: c.redact_columns });
     try {
       await db.connect();
       await db.ping();

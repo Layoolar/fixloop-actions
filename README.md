@@ -16,6 +16,7 @@ Fixloop's servers never receive your source code, your database password, your A
      - `ANTHROPIC_API_KEY`: an API key, billed per use. An org secret works for every repo.
      - If both are set, the API key is used. The API key is the default: you own the spend. Using a subscription token in a paid product needs Anthropic's approval.
    - `FIXLOOP_DATABASE_URL` in the investigation-home repo only. Use a **read-only** database user.
+   - Optional, for log search: `SENTRY_AUTH_TOKEN` (scopes `event:read`, `project:read`), `DATADOG_API_KEY` + `DATADOG_APP_KEY` (`logs_read_data`), `LOKI_TOKEN` (`user:token` for Grafana Cloud), `FIXLOOP_AWS_ACCESS_KEY_ID` + `FIXLOOP_AWS_SECRET_ACCESS_KEY` (only `logs:FilterLogEvents` on your log groups). Investigate jobs only.
 3. Optional: add `.fixloop.yml` to the repo root.
 
 ```yaml
@@ -32,7 +33,22 @@ database:
   row_limit: 50
   statement_timeout_ms: 5000
 share_query_results: false
+logs:                         # optional: which log tools investigations get
+  lookback_hours: 24          # searches never go further back
+  sentry: { org: acme, projects: [api] }
+  datadog: { site: datadoghq.eu, query: "service:api" }
+  cloudwatch: { region: eu-west-1, log_groups: [/aws/lambda/api] }
+  loki: { url: "https://logs-prod-012.grafana.net", selector: '{app="api"}' }
 ```
+
+Log search is read-only. Each search gets an id (`l1`, `l2`…) that facts must cite, like SQL queries. The query text and result count go back to Fixloop; the log lines do not, unless the agent quotes them in its findings. Secrets in results are masked.
+
+## Private databases
+
+If the database is only reachable inside your network, either:
+
+- run the jobs on your own runner inside that network (repository variable `FIXLOOP_RUNS_ON`, e.g. `["self-hosted","fixloop"]`), or
+- run the [connector](connector/README.md) next to the database and set `FIXLOOP_DATABASE_URL` to `https://fixloop:<token>@your-connector-host`.
 
 ## What protects your code and data
 

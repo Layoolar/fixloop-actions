@@ -60,7 +60,7 @@ async function defaultRunTask(payload: TaskPayload, ctx: TaskContext): Promise<R
   try {
     switch (payload.task.type) {
       case "investigate":
-        return await runInvestigate(payload, { workspace, auth: inputs.modelAuth, databaseUrl: inputs.databaseUrl, databases: inputs.databases, checkouts, config, guard, reporter });
+        return await runInvestigate(payload, { workspace, auth: inputs.modelAuth, databaseUrl: inputs.databaseUrl, databases: inputs.databases, logSecrets: inputs.logSecrets, checkouts, config, guard, reporter });
       case "connection_test":
         return await runConnectionTest(payload, { workspace, auth: inputs.modelAuth, databaseUrl: inputs.databaseUrl, config, guard });
       case "fix":
