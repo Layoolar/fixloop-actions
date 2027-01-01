@@ -97967,23 +97967,38 @@ function openDatabase(url2, settings) {
 }
 
 // src/modes/connection-test.ts
+var DESCRIBE_SCHEMA = {
+  type: "object",
+  properties: { description: { type: "string", maxLength: 300 } },
+  required: ["description"],
+  additionalProperties: false
+};
+var DESCRIBE_PROMPT = [
+  "Connection test. Also describe this repository for the support team.",
+  "Look at the README, the package or build files and the top-level folders (read at most a few files).",
+  `Answer with one plain sentence, at most 25 words, saying what this code does for the business and its users (for example: "The shop's backend: orders, payments and customer accounts.").`,
+  "No secrets, no people's names, no customer data, no technical jargon."
+].join("\n");
 async function runConnectionTest(payload, deps) {
   const checks = [
     { name: "oidc", ok: true, detail: "GitHub OIDC exchange accepted" }
   ];
+  const describe3 = payload.instructions?.describe === true;
   const run = await runAgent({
     workspace: deps.workspace,
     auth: deps.auth,
     systemPrompt: payload.policy,
-    prompt: "Connection test.",
-    builtinTools: [],
-    outputSchema: null,
-    maxTurns: 2,
-    timeoutMs: 12e4,
+    prompt: describe3 ? DESCRIBE_PROMPT : "Connection test.",
+    builtinTools: describe3 ? ["Read", "Glob", "Grep"] : [],
+    outputSchema: describe3 ? DESCRIBE_SCHEMA : null,
+    maxTurns: describe3 ? 8 : 2,
+    timeoutMs: describe3 ? 18e4 : 12e4,
     model: deps.config.model,
     guard: deps.guard,
     queryImpl: deps.queryImpl
   });
+  const described = run.kind === "success" ? run.structured?.description : void 0;
+  const repoDescription = typeof described === "string" && described.trim() ? redact(described.trim()).slice(0, 300) : void 0;
   checks.push(
     run.kind === "success" ? { name: "anthropic", ok: true, detail: "Agent runtime started and the Anthropic key works" } : { name: "anthropic", ok: false, detail: run.summary.slice(0, 500) }
   );
@@ -98004,7 +98019,7 @@ async function runConnectionTest(payload, deps) {
       await db2.close();
     }
   }
-  return { attempt: payload.task.attempt, outcome: "succeeded", result: { checks } };
+  return { attempt: payload.task.attempt, outcome: "succeeded", result: { checks, ...repoDescription ? { repo_description: repoDescription } : {} } };
 }
 
 // src/modes/investigate.ts
