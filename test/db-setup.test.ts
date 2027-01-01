@@ -85,6 +85,10 @@ d("db_setup against Postgres", () => {
     await admin.query("CREATE SCHEMA IF NOT EXISTS dbsetup_test");
     await admin.query("CREATE TABLE IF NOT EXISTS dbsetup_test.orders (id int primary key, status text)");
     await admin.query("INSERT INTO dbsetup_test.orders VALUES (1, 'paid') ON CONFLICT DO NOTHING");
+    // A table with row-level security and no rules: hidden from every other login unless it may bypass them.
+    await admin.query("CREATE TABLE IF NOT EXISTS dbsetup_test.accounts (id int primary key)");
+    await admin.query("INSERT INTO dbsetup_test.accounts VALUES (7) ON CONFLICT DO NOTHING");
+    await admin.query("ALTER TABLE dbsetup_test.accounts ENABLE ROW LEVEL SECURITY");
   });
   afterAll(async () => {
     for (const r of made) {
@@ -105,6 +109,7 @@ d("db_setup against Postgres", () => {
     expect(r.role).toMatch(/^chattaloop_readonly_[0-9a-f]{6}$/);
     expect(r.schemas).toEqual(["dbsetup_test"]);
     expect(r.checks.every((c) => c.ok)).toBe(true);
+    expect(r.checks).toContainEqual(expect.objectContaining({ name: "row_security", detail: expect.stringContaining("can read their rows") }));
 
     const roUrl = await open(r.sealed_database_url, kp);
     expect(roUrl).toContain(r.role);
@@ -112,6 +117,8 @@ d("db_setup against Postgres", () => {
     await ro.connect();
     try {
       expect((await ro.query("SELECT status FROM dbsetup_test.orders WHERE id = 1")).rows[0]?.status).toBe("paid");
+      expect((await ro.query("SELECT id FROM dbsetup_test.accounts")).rows).toEqual([{ id: 7 }]);
+      await expect(ro.query("DELETE FROM dbsetup_test.accounts")).rejects.toThrow();
       await expect(ro.query("UPDATE dbsetup_test.orders SET status = 'x'")).rejects.toThrow();
       await expect(ro.query("SET default_transaction_read_only = off; UPDATE dbsetup_test.orders SET status = 'x'")).rejects.toThrow();
       // Tables created later are readable too (default privileges).
