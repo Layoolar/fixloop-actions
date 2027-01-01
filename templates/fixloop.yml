@@ -9,6 +9,7 @@
 #   Claude, one of (if both are set, the API key is used):
 #     CLAUDE_CODE_OAUTH_TOKEN  a Claude subscription (needs Anthropic's approval for a paid product): run `claude setup-token`
 #     ANTHROPIC_API_KEY        your Anthropic API key, the default (an organization secret works for every repo)
+#   FIXLOOP_PROXY_TOKEN    trial only: a pass the Setup page saves; each job swaps it for a one-job Claude key
 #   FIXLOOP_DATABASE_URL   read-only Postgres URL, in the investigation-home repo only
 #   FIXLOOP_DB_OWNER_URL   optional, set by the Setup page: used once to create that read-only login, then deleted
 #   Optional log search (investigate jobs only, read-only keys; pick sources in .fixloop.yml "logs"):
@@ -60,6 +61,7 @@ jobs:
           api-url: <FIXLOOP_API_URL>
           anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
           claude-code-oauth-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          proxy-token: ${{ secrets.FIXLOOP_PROXY_TOKEN }}
           database-url: ${{ secrets.FIXLOOP_DATABASE_URL }}
           db-owner-url: ${{ secrets.FIXLOOP_DB_OWNER_URL }}
           log-secrets: |
@@ -91,4 +93,5 @@ jobs:
           api-url: <FIXLOOP_API_URL>
           anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
           claude-code-oauth-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          proxy-token: ${{ secrets.FIXLOOP_PROXY_TOKEN }}
           github-token: ${{ github.token }}

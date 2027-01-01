@@ -79,9 +79,11 @@ export class FixloopApi {
     return this.token;
   }
 
-  async exchange(oidcToken: string, body: { taskId: string; attempt: number; mode: string }): Promise<void> {
-    const out = await this.call<{ token: string }>("POST", "/api/agent/exchange", oidcToken, body);
+  /** With a trial pass, the answer also carries a one-job model key, or why there is none. */
+  async exchange(oidcToken: string, body: { taskId: string; attempt: number; mode: string; proxyPass?: string }): Promise<{ modelToken?: string; modelError?: string }> {
+    const out = await this.call<{ token: string; modelToken?: string; modelError?: string }>("POST", "/api/agent/exchange", oidcToken, body);
     this.token = out.token;
+    return { modelToken: out.modelToken, modelError: out.modelError };
   }
 
   async getTask(taskId: string): Promise<TaskPayload> {

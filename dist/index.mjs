@@ -61946,9 +61946,11 @@ var FixloopApi = class {
     if (!this.token) throw new ApiError("Not exchanged yet", 0);
     return this.token;
   }
+  /** With a trial pass, the answer also carries a one-job model key, or why there is none. */
   async exchange(oidcToken, body) {
     const out = await this.call("POST", "/api/agent/exchange", oidcToken, body);
     this.token = out.token;
+    return { modelToken: out.modelToken, modelError: out.modelError };
   }
   async getTask(taskId) {
     const raw = await this.call("GET", `/api/agent/tasks/${encodeURIComponent(taskId)}`, this.requireToken());
@@ -62109,7 +62111,7 @@ function toolPaths(toolName, input2) {
 }
 
 // src/inputs.ts
-var MISSING_AUTH = "no Claude credential: add the ANTHROPIC_API_KEY secret (API key) or the CLAUDE_CODE_OAUTH_TOKEN secret (Claude subscription, from `claude setup-token`)";
+var MISSING_AUTH = "no Claude credential: add the ANTHROPIC_API_KEY secret (API key) or the CLAUDE_CODE_OAUTH_TOKEN secret (Claude subscription, from `claude setup-token`), or turn on the trial on the Setup page (FIXLOOP_PROXY_TOKEN)";
 var schema = external_exports.object({
   FIXLOOP_TASK_ID: external_exports.string().regex(/^[a-z0-9]{10,40}$/, "must be a Fixloop task id"),
   FIXLOOP_ATTEMPT: external_exports.coerce.number().int().positive(),
@@ -62122,7 +62124,8 @@ var schema = external_exports.object({
   FIXLOOP_HUB_TOKEN: external_exports.string().default("").transform((s3) => s3.trim()),
   FIXLOOP_DATABASES: external_exports.string().default(""),
   FIXLOOP_LOG_SECRETS: external_exports.string().default(""),
-  FIXLOOP_DB_OWNER_URL: external_exports.string().default("").transform((s3) => s3.trim())
+  FIXLOOP_DB_OWNER_URL: external_exports.string().default("").transform((s3) => s3.trim()),
+  FIXLOOP_PROXY_TOKEN: external_exports.string().default("").transform((s3) => s3.trim())
 }).superRefine((v10, ctx) => {
   if (v10.FIXLOOP_MODE === "fix" && (v10.FIXLOOP_DATABASE_URL || parseDatabases(v10.FIXLOOP_DATABASES).length)) {
     ctx.addIssue({ code: "custom", path: ["database-url"], message: "must not be set in fix mode (fix jobs never get database access)" });
@@ -62133,7 +62136,7 @@ var schema = external_exports.object({
   if (v10.FIXLOOP_MODE === "fix" && Object.keys(parseLogSecrets(v10.FIXLOOP_LOG_SECRETS)).length) {
     ctx.addIssue({ code: "custom", path: ["log-secrets"], message: "must not be set in fix mode (fix jobs never get log access)" });
   }
-  if (!v10.FIXLOOP_ANTHROPIC_API_KEY && !v10.FIXLOOP_CLAUDE_CODE_OAUTH_TOKEN) {
+  if (!v10.FIXLOOP_ANTHROPIC_API_KEY && !v10.FIXLOOP_CLAUDE_CODE_OAUTH_TOKEN && !v10.FIXLOOP_PROXY_TOKEN) {
     ctx.addIssue({ code: "custom", path: ["claude credential"], message: MISSING_AUTH });
   }
 });
@@ -62156,7 +62159,7 @@ function parseDatabases(text3) {
 }
 var InputError = class extends Error {
 };
-var SECRET_INPUTS = ["FIXLOOP_ANTHROPIC_API_KEY", "FIXLOOP_CLAUDE_CODE_OAUTH_TOKEN", "FIXLOOP_DATABASE_URL", "FIXLOOP_GITHUB_TOKEN", "FIXLOOP_HUB_TOKEN", "FIXLOOP_DB_OWNER_URL"];
+var SECRET_INPUTS = ["FIXLOOP_ANTHROPIC_API_KEY", "FIXLOOP_CLAUDE_CODE_OAUTH_TOKEN", "FIXLOOP_DATABASE_URL", "FIXLOOP_GITHUB_TOKEN", "FIXLOOP_HUB_TOKEN", "FIXLOOP_DB_OWNER_URL", "FIXLOOP_PROXY_TOKEN"];
 function readInputs(env = process.env) {
   for (const k8 of SECRET_INPUTS) {
     const v11 = env[k8]?.trim();
@@ -62181,7 +62184,7 @@ function readInputs(env = process.env) {
     throw new InputError(`Invalid inputs: ${problems.join("; ")}`);
   }
   const v10 = parsed.data;
-  const modelAuth = v10.FIXLOOP_ANTHROPIC_API_KEY ? { kind: "api_key", value: v10.FIXLOOP_ANTHROPIC_API_KEY } : { kind: "subscription_token", value: v10.FIXLOOP_CLAUDE_CODE_OAUTH_TOKEN };
+  const modelAuth = v10.FIXLOOP_ANTHROPIC_API_KEY ? { kind: "api_key", value: v10.FIXLOOP_ANTHROPIC_API_KEY } : v10.FIXLOOP_CLAUDE_CODE_OAUTH_TOKEN ? { kind: "subscription_token", value: v10.FIXLOOP_CLAUDE_CODE_OAUTH_TOKEN } : { kind: "trial", pass: v10.FIXLOOP_PROXY_TOKEN };
   return {
     taskId: v10.FIXLOOP_TASK_ID,
     attempt: v10.FIXLOOP_ATTEMPT,
@@ -97649,7 +97652,16 @@ var PRODUCT = {
 var DISALLOWED_TOOLS = ["Bash", "BashOutput", "KillShell", "WebFetch", "WebSearch", "Task", "Agent", "NotebookEdit", "Skill", "SlashCommand"];
 var STRUCTURED_OUTPUT_TOOL = "StructuredOutput";
 function modelAuthEnv(auth) {
-  return auth.kind === "api_key" ? { ANTHROPIC_API_KEY: auth.value } : { CLAUDE_CODE_OAUTH_TOKEN: auth.value };
+  switch (auth.kind) {
+    case "api_key":
+      return { ANTHROPIC_API_KEY: auth.value };
+    case "subscription_token":
+      return { CLAUDE_CODE_OAUTH_TOKEN: auth.value };
+    case "proxy_key":
+      return { ANTHROPIC_API_KEY: auth.value, ANTHROPIC_BASE_URL: auth.baseUrl };
+    case "trial":
+      throw new Error("The trial pass was not swapped for a job key");
+  }
 }
 function claudeOutputSchema(schema2) {
   const { $schema: _drop, ...rest } = schema2;
@@ -103514,6 +103526,7 @@ async function main(deps = {}) {
   }
   const workspace = (deps.env ?? process.env).GITHUB_WORKSPACE ?? process.cwd();
   const api = deps.api ?? new FixloopApi({ baseUrl: inputs.apiUrl });
+  let trialError = "";
   try {
     const getIdToken = deps.getIdToken ?? ((aud) => getIDToken(aud));
     let oidc;
@@ -103523,7 +103536,17 @@ async function main(deps = {}) {
       throw new Error("Could not get a GitHub OIDC token. The job needs `permissions: id-token: write`.");
     }
     setSecret(oidc);
-    await api.exchange(oidc, { taskId: inputs.taskId, attempt: inputs.attempt, mode: inputs.mode });
+    const trialPass = inputs.modelAuth.kind === "trial" ? inputs.modelAuth.pass : void 0;
+    const out = await api.exchange(oidc, { taskId: inputs.taskId, attempt: inputs.attempt, mode: inputs.mode, ...trialPass ? { proxyPass: trialPass } : {} });
+    if (trialPass) {
+      if (out.modelToken) {
+        setSecret(out.modelToken);
+        addSecret(out.modelToken);
+        inputs = { ...inputs, modelAuth: { kind: "proxy_key", value: out.modelToken, baseUrl: `${inputs.apiUrl}/api/model` } };
+      } else {
+        trialError = out.modelError ?? "The trial pass was not accepted.";
+      }
+    }
   } catch (err) {
     const msg = redact(err instanceof ApiError && err.status === 409 ? `This attempt is no longer current (${err.message})` : err.message);
     setFailed(msg);
@@ -103532,6 +103555,7 @@ async function main(deps = {}) {
   const reporter = new Reporter(api, inputs.taskId, inputs.attempt);
   let result;
   try {
+    if (trialError) throw Object.assign(new Error(trialError), { category: "model_auth_failed" });
     const payload = await api.getTask(inputs.taskId);
     if (payload.contractVersion !== CONTRACT_VERSION) {
       reporter.event("warning", `Contract version ${payload.contractVersion} differs from the Action's ${CONTRACT_VERSION}; consider upgrading the Action`);

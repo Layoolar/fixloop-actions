@@ -6,7 +6,7 @@ import { addSecret } from "./redact.js";
 // Inputs arrive as FIXLOOP_* env vars set by action.yml. No input accepts shell commands.
 
 const MISSING_AUTH =
-  "no Claude credential: add the ANTHROPIC_API_KEY secret (API key) or the CLAUDE_CODE_OAUTH_TOKEN secret (Claude subscription, from `claude setup-token`)";
+  "no Claude credential: add the ANTHROPIC_API_KEY secret (API key) or the CLAUDE_CODE_OAUTH_TOKEN secret (Claude subscription, from `claude setup-token`), or turn on the trial on the Setup page (FIXLOOP_PROXY_TOKEN)";
 
 const schema = z
   .object({
@@ -26,6 +26,7 @@ const schema = z
     FIXLOOP_DATABASES: z.string().default(""),
     FIXLOOP_LOG_SECRETS: z.string().default(""),
     FIXLOOP_DB_OWNER_URL: z.string().default("").transform((s) => s.trim()),
+    FIXLOOP_PROXY_TOKEN: z.string().default("").transform((s) => s.trim()),
   })
   .superRefine((v, ctx) => {
     if (v.FIXLOOP_MODE === "fix" && (v.FIXLOOP_DATABASE_URL || parseDatabases(v.FIXLOOP_DATABASES).length)) {
@@ -37,7 +38,7 @@ const schema = z
     if (v.FIXLOOP_MODE === "fix" && Object.keys(parseLogSecrets(v.FIXLOOP_LOG_SECRETS)).length) {
       ctx.addIssue({ code: "custom", path: ["log-secrets"], message: "must not be set in fix mode (fix jobs never get log access)" });
     }
-    if (!v.FIXLOOP_ANTHROPIC_API_KEY && !v.FIXLOOP_CLAUDE_CODE_OAUTH_TOKEN) {
+    if (!v.FIXLOOP_ANTHROPIC_API_KEY && !v.FIXLOOP_CLAUDE_CODE_OAUTH_TOKEN && !v.FIXLOOP_PROXY_TOKEN) {
       ctx.addIssue({ code: "custom", path: ["claude credential"], message: MISSING_AUTH });
     }
   });
@@ -85,7 +86,7 @@ export function parseDatabases(text: string): Array<{ name: string; url: string 
 
 export class InputError extends Error {}
 
-const SECRET_INPUTS = ["FIXLOOP_ANTHROPIC_API_KEY", "FIXLOOP_CLAUDE_CODE_OAUTH_TOKEN", "FIXLOOP_DATABASE_URL", "FIXLOOP_GITHUB_TOKEN", "FIXLOOP_HUB_TOKEN", "FIXLOOP_DB_OWNER_URL"] as const;
+const SECRET_INPUTS = ["FIXLOOP_ANTHROPIC_API_KEY", "FIXLOOP_CLAUDE_CODE_OAUTH_TOKEN", "FIXLOOP_DATABASE_URL", "FIXLOOP_GITHUB_TOKEN", "FIXLOOP_HUB_TOKEN", "FIXLOOP_DB_OWNER_URL", "FIXLOOP_PROXY_TOKEN"] as const;
 
 export function readInputs(env: NodeJS.ProcessEnv = process.env): Inputs {
   // Mask before validating, so even an error path can't print them.
@@ -115,9 +116,12 @@ export function readInputs(env: NodeJS.ProcessEnv = process.env): Inputs {
   const v = parsed.data;
   // The customer's own API key is the default (they own the spend). A Claude subscription token is
   // used only when no API key is set: using it in a paid product needs Anthropic's approval.
+  // The trial pass is used only when neither of the customer's own credentials is set.
   const modelAuth: ModelAuth = v.FIXLOOP_ANTHROPIC_API_KEY
     ? { kind: "api_key", value: v.FIXLOOP_ANTHROPIC_API_KEY }
-    : { kind: "subscription_token", value: v.FIXLOOP_CLAUDE_CODE_OAUTH_TOKEN };
+    : v.FIXLOOP_CLAUDE_CODE_OAUTH_TOKEN
+      ? { kind: "subscription_token", value: v.FIXLOOP_CLAUDE_CODE_OAUTH_TOKEN }
+      : { kind: "trial", pass: v.FIXLOOP_PROXY_TOKEN };
   return {
     taskId: v.FIXLOOP_TASK_ID,
     attempt: v.FIXLOOP_ATTEMPT,
