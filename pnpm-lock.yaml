@@ -14,6 +14,9 @@ importers:
       '@anthropic-ai/claude-agent-sdk':
         specifier: ^0.3.354
         version: 0.3.354(@anthropic-ai/sdk@1.24.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.3(zod@4.6.7))(zod@4.6.7)
+      libsodium-wrappers:
+        specifier: ^0.9.0
+        version: 0.9.0
       node-sql-parser:
         specifier: ^5.4.0
         version: 5.4.0
@@ -1018,6 +1021,12 @@ packages:
   levn@0.4.1:
     resolution: {integrity: sha512-+bT2uH4E5LGE7h/n3evcS/sQlJXCpIp6ym8OWJ5eV6+67Dsql/LaaT7qJBAt2rzfoa/5QBGBhxDix1dMt2kQKQ==}
     engines: {node: '>= 0.8.0'}
+
+  libsodium-wrappers@0.9.0:
+    resolution: {integrity: sha512-TxEwZrW4c8j2kITM46RDRgxuhurFXoqI9PrPox1P0nhy4t0WzLqpbXyDU6SslDe0OoInKNXaMaW4y0DBA+f87w==}
+
+  libsodium@0.9.0:
+    resolution: {integrity: sha512-t5py6C4TgC4k003YJi95NC0jFmLDTTfE37Wlmy/nURgKMArNHdse2VFHxtmy1dBzMcl0CONJNJ8WtysesjrWUQ==}
 
   lightningcss-android-arm64@1.33.0:
     resolution: {integrity: sha512-gEpRTalKdosp4Bb8qWtc2iOgE5SeIHlpS1up9bFq2wAyYhl1UdTObYiHe98zEM9SQvSoqQZ1IQD0JNpg3Ml5pg==}
@@ -2459,6 +2468,12 @@ snapshots:
     dependencies:
       prelude-ls: 1.2.1
       type-check: 0.4.0
+
+  libsodium-wrappers@0.9.0:
+    dependencies:
+      libsodium: 0.9.0
+
+  libsodium@0.9.0: {}
 
   lightningcss-android-arm64@1.33.0:
     optional: true

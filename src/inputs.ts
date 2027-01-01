@@ -25,10 +25,14 @@ const schema = z
     FIXLOOP_HUB_TOKEN: z.string().default("").transform((s) => s.trim()),
     FIXLOOP_DATABASES: z.string().default(""),
     FIXLOOP_LOG_SECRETS: z.string().default(""),
+    FIXLOOP_DB_OWNER_URL: z.string().default("").transform((s) => s.trim()),
   })
   .superRefine((v, ctx) => {
     if (v.FIXLOOP_MODE === "fix" && (v.FIXLOOP_DATABASE_URL || parseDatabases(v.FIXLOOP_DATABASES).length)) {
       ctx.addIssue({ code: "custom", path: ["database-url"], message: "must not be set in fix mode (fix jobs never get database access)" });
+    }
+    if (v.FIXLOOP_MODE === "fix" && v.FIXLOOP_DB_OWNER_URL) {
+      ctx.addIssue({ code: "custom", path: ["db-owner-url"], message: "must not be set in fix mode (fix jobs never get database access)" });
     }
     if (v.FIXLOOP_MODE === "fix" && Object.keys(parseLogSecrets(v.FIXLOOP_LOG_SECRETS)).length) {
       ctx.addIssue({ code: "custom", path: ["log-secrets"], message: "must not be set in fix mode (fix jobs never get log access)" });
@@ -52,6 +56,8 @@ export interface Inputs {
   databases: Array<{ name: string; url: string }>;
   /** Keys for log and error sources (investigate only). */
   logSecrets: LogSecrets;
+  /** Database owner URL, used once by db_setup to create a read-only login. */
+  dbOwnerUrl: string;
 }
 
 export const LOG_SECRET_NAMES = ["SENTRY_AUTH_TOKEN", "DATADOG_API_KEY", "DATADOG_APP_KEY", "LOKI_TOKEN", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN"] as const;
@@ -79,7 +85,7 @@ export function parseDatabases(text: string): Array<{ name: string; url: string 
 
 export class InputError extends Error {}
 
-const SECRET_INPUTS = ["FIXLOOP_ANTHROPIC_API_KEY", "FIXLOOP_CLAUDE_CODE_OAUTH_TOKEN", "FIXLOOP_DATABASE_URL", "FIXLOOP_GITHUB_TOKEN", "FIXLOOP_HUB_TOKEN"] as const;
+const SECRET_INPUTS = ["FIXLOOP_ANTHROPIC_API_KEY", "FIXLOOP_CLAUDE_CODE_OAUTH_TOKEN", "FIXLOOP_DATABASE_URL", "FIXLOOP_GITHUB_TOKEN", "FIXLOOP_HUB_TOKEN", "FIXLOOP_DB_OWNER_URL"] as const;
 
 export function readInputs(env: NodeJS.ProcessEnv = process.env): Inputs {
   // Mask before validating, so even an error path can't print them.
@@ -123,5 +129,6 @@ export function readInputs(env: NodeJS.ProcessEnv = process.env): Inputs {
     hubToken: v.FIXLOOP_HUB_TOKEN,
     databases: parseDatabases(v.FIXLOOP_DATABASES),
     logSecrets: parseLogSecrets(v.FIXLOOP_LOG_SECRETS),
+    dbOwnerUrl: v.FIXLOOP_DB_OWNER_URL,
   };
 }

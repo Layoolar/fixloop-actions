@@ -5,6 +5,7 @@ import { CONTRACT_VERSION, type FailureCategory, type ResultBody, type TaskPaylo
 import { hideSecretFiles, PathGuard } from "./guards/paths.js";
 import { InputError, readInputs, type Inputs } from "./inputs.js";
 import { runConnectionTest } from "./modes/connection-test.js";
+import { runDbSetup } from "./modes/db-setup.js";
 import { runInvestigate } from "./modes/investigate.js";
 import { runFix } from "./modes/fix.js";
 import { PRODUCT } from "./product.js";
@@ -31,6 +32,8 @@ export interface TaskContext {
 async function defaultRunTask(payload: TaskPayload, ctx: TaskContext): Promise<ResultBody> {
   const { inputs, workspace, reporter } = ctx;
   const attempt = payload.task.attempt;
+  // No agent and no code: only the database login is made here.
+  if (payload.task.type === "db_setup") return await runDbSetup(payload, { ownerUrl: inputs.dbOwnerUrl });
   let config;
   try {
     config = await loadRepoConfig(workspace);

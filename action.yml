@@ -46,6 +46,10 @@ inputs:
     description: "Keys for read-only log and error search, one per line as NAME=value from your secrets: SENTRY_AUTH_TOKEN, DATADOG_API_KEY, DATADOG_APP_KEY, LOKI_TOKEN, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_SESSION_TOKEN. Which sources to use comes from logs in .fixloop.yml. Investigate mode only. Never logged."
     required: false
     default: ""
+  db-owner-url:
+    description: "Database owner URL from the FIXLOOP_DB_OWNER_URL secret, used once to create a read-only login (setup only; the secret is deleted afterwards). Investigate mode only. Never logged."
+    required: false
+    default: ""
 
 # Composite on purpose: the Claude Agent SDK runs a native Claude Code binary that ships as a
 # per-platform npm package and cannot be bundled into dist/. Step 1 installs exactly the pinned
@@ -101,3 +105,4 @@ runs:
         FIXLOOP_HUB_TOKEN: ${{ inputs.hub-token }}
         FIXLOOP_DATABASES: ${{ inputs.databases }}
         FIXLOOP_LOG_SECRETS: ${{ inputs.log-secrets }}
+        FIXLOOP_DB_OWNER_URL: ${{ inputs.db-owner-url }}

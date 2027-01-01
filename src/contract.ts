@@ -8,7 +8,7 @@ export const taskPayloadSchema = z.object({
   contractVersion: z.number(),
   task: z.object({
     id: z.string(),
-    type: z.enum(["investigate", "fix", "connection_test"]),
+    type: z.enum(["investigate", "fix", "connection_test", "db_setup"]),
     mode: z.enum(["investigate", "fix"]),
     attempt: z.number(),
     baseBranch: z.string(),
