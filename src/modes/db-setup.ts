@@ -110,6 +110,24 @@ export async function runDbSetup(payload: TaskPayload, deps: DbSetupDeps): Promi
     await owner.query(`ALTER ROLE ${ident(role)} SET statement_timeout = '30s'`);
     checks.push({ name: "role", ok: true, detail: `Created the read-only login ${role} (SELECT only, on ${present.join(", ")})` });
 
+    // Row-level security (Supabase uses it a lot) hides rows from any login without a matching
+    // rule. The login stays read-only either way; BYPASSRLS only lets it see the rows the owner
+    // can see. Owners that may not grant it (most hosted databases except Supabase) get a note.
+    const rls = Number((await owner.query("SELECT count(*)::int AS n FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind IN ('r', 'p') AND c.relrowsecurity AND n.nspname = ANY($1)", [present])).rows[0]?.n ?? 0);
+    if (rls > 0) {
+      let bypass = true;
+      try {
+        await owner.query(`ALTER ROLE ${ident(role)} BYPASSRLS`);
+      } catch {
+        bypass = false;
+      }
+      checks.push(
+        bypass
+          ? { name: "row_security", ok: true, detail: `${rls} table(s) use row-level security; the new login can read their rows (still read-only)` }
+          : { name: "row_security", ok: true, detail: `${rls} table(s) use row-level security and may look empty to the new login. Add a read rule for ${role} on those tables (see the docs).` },
+      );
+    }
+
     // Poolers (Supabase) can take a moment to see a new login.
     const url = readOnlyUrl(deps.ownerUrl, role, password);
     addSecret(url);

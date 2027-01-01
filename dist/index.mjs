@@ -102152,6 +102152,18 @@ async function runDbSetup(payload, deps) {
     await owner.query(`ALTER ROLE ${ident(role)} SET default_transaction_read_only = on`);
     await owner.query(`ALTER ROLE ${ident(role)} SET statement_timeout = '30s'`);
     checks.push({ name: "role", ok: true, detail: `Created the read-only login ${role} (SELECT only, on ${present.join(", ")})` });
+    const rls = Number((await owner.query("SELECT count(*)::int AS n FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind IN ('r', 'p') AND c.relrowsecurity AND n.nspname = ANY($1)", [present])).rows[0]?.n ?? 0);
+    if (rls > 0) {
+      let bypass = true;
+      try {
+        await owner.query(`ALTER ROLE ${ident(role)} BYPASSRLS`);
+      } catch {
+        bypass = false;
+      }
+      checks.push(
+        bypass ? { name: "row_security", ok: true, detail: `${rls} table(s) use row-level security; the new login can read their rows (still read-only)` } : { name: "row_security", ok: true, detail: `${rls} table(s) use row-level security and may look empty to the new login. Add a read rule for ${role} on those tables (see the docs).` }
+      );
+    }
     const url2 = readOnlyUrl(deps.ownerUrl, role, password);
     addSecret(url2);
     let verifyError = "";
