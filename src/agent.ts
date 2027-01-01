@@ -28,11 +28,26 @@ export const STRUCTURED_OUTPUT_TOOL = "StructuredOutput";
  * subscription (Pro, Max, Team or Enterprise) through a token from `claude setup-token`.
  * Either way the value comes from the customer's GitHub secret and only reaches Claude Code.
  */
-export type ModelAuth = { kind: "api_key"; value: string } | { kind: "subscription_token"; value: string };
+export type ModelAuth =
+  | { kind: "api_key"; value: string }
+  | { kind: "subscription_token"; value: string }
+  /** Trial: the FIXLOOP_PROXY_TOKEN pass, swapped at the OIDC exchange for a one-job key. */
+  | { kind: "trial"; pass: string }
+  /** Trial, after the swap: a key that works for this job only, through the product's model proxy. */
+  | { kind: "proxy_key"; value: string; baseUrl: string };
 
-/** The one environment variable Claude Code reads for this credential. */
+/** The environment variables Claude Code reads for this credential. */
 export function modelAuthEnv(auth: ModelAuth): Record<string, string> {
-  return auth.kind === "api_key" ? { ANTHROPIC_API_KEY: auth.value } : { CLAUDE_CODE_OAUTH_TOKEN: auth.value };
+  switch (auth.kind) {
+    case "api_key":
+      return { ANTHROPIC_API_KEY: auth.value };
+    case "subscription_token":
+      return { CLAUDE_CODE_OAUTH_TOKEN: auth.value };
+    case "proxy_key":
+      return { ANTHROPIC_API_KEY: auth.value, ANTHROPIC_BASE_URL: auth.baseUrl };
+    case "trial":
+      throw new Error("The trial pass was not swapped for a job key");
+  }
 }
 
 /** Claude Code rejects schemas that name a draft it does not know (e.g. 2020-12), so the tag is dropped. */

@@ -5,10 +5,11 @@ import { CONTRACT_VERSION, type FailureCategory, type ResultBody, type TaskPaylo
 import { hideSecretFiles, PathGuard } from "./guards/paths.js";
 import { InputError, readInputs, type Inputs } from "./inputs.js";
 import { runConnectionTest } from "./modes/connection-test.js";
+import { runDbSetup } from "./modes/db-setup.js";
 import { runInvestigate } from "./modes/investigate.js";
 import { runFix } from "./modes/fix.js";
 import { PRODUCT } from "./product.js";
-import { redact } from "./redact.js";
+import { addSecret, redact } from "./redact.js";
 import { BUILTIN_PROTECTED_PATHS, loadRepoConfig, RepoConfigError } from "./repo-config.js";
 import { Reporter } from "./reporter.js";
 import { checkoutSystem, systemProtectedPaths, type SystemCheckout } from "./system.js";
@@ -31,6 +32,8 @@ export interface TaskContext {
 async function defaultRunTask(payload: TaskPayload, ctx: TaskContext): Promise<ResultBody> {
   const { inputs, workspace, reporter } = ctx;
   const attempt = payload.task.attempt;
+  // No agent and no code: only the database login is made here.
+  if (payload.task.type === "db_setup") return await runDbSetup(payload, { ownerUrl: inputs.dbOwnerUrl });
   let config;
   try {
     config = await loadRepoConfig(workspace);
@@ -94,6 +97,7 @@ export async function main(deps: MainDeps = {}): Promise<{ ok: boolean; summary:
   const api = deps.api ?? new FixloopApi({ baseUrl: inputs.apiUrl });
 
   // 1. OIDC exchange. Without it we can't report anything; the workflow_run webhook tells Fixloop.
+  let trialError = "";
   try {
     const getIdToken = deps.getIdToken ?? ((aud: string) => core.getIDToken(aud));
     let oidc: string;
@@ -103,7 +107,18 @@ export async function main(deps: MainDeps = {}): Promise<{ ok: boolean; summary:
       throw new Error("Could not get a GitHub OIDC token. The job needs `permissions: id-token: write`.");
     }
     core.setSecret(oidc);
-    await api.exchange(oidc, { taskId: inputs.taskId, attempt: inputs.attempt, mode: inputs.mode });
+    const trialPass = inputs.modelAuth.kind === "trial" ? inputs.modelAuth.pass : undefined;
+    const out = await api.exchange(oidc, { taskId: inputs.taskId, attempt: inputs.attempt, mode: inputs.mode, ...(trialPass ? { proxyPass: trialPass } : {}) });
+    if (trialPass) {
+      if (out.modelToken) {
+        core.setSecret(out.modelToken);
+        addSecret(out.modelToken);
+        // The base URL comes from this job's own api-url input, never from the server's answer.
+        inputs = { ...inputs, modelAuth: { kind: "proxy_key", value: out.modelToken, baseUrl: `${inputs.apiUrl}/api/model` } };
+      } else {
+        trialError = out.modelError ?? "The trial pass was not accepted.";
+      }
+    }
   } catch (err) {
     const msg = redact(err instanceof ApiError && err.status === 409 ? `This attempt is no longer current (${err.message})` : (err as Error).message);
     core.setFailed(msg);
@@ -113,6 +128,7 @@ export async function main(deps: MainDeps = {}): Promise<{ ok: boolean; summary:
   const reporter = new Reporter(api, inputs.taskId, inputs.attempt);
   let result: ResultBody;
   try {
+    if (trialError) throw Object.assign(new Error(trialError), { category: "model_auth_failed" });
     const payload = await api.getTask(inputs.taskId);
     if (payload.contractVersion !== CONTRACT_VERSION) {
       reporter.event("warning", `Contract version ${payload.contractVersion} differs from the Action's ${CONTRACT_VERSION}; consider upgrading the Action`);
