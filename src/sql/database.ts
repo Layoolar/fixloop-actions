@@ -24,6 +24,16 @@ export interface QueryOutput {
   durationMs: number;
 }
 
+/** What the SQL tools need from a database: a direct Postgres connection or a Fixloop connector. */
+export interface Database {
+  connect(): Promise<void>;
+  close(): Promise<void>;
+  ping(): Promise<void>;
+  describeSchema(): Promise<string>;
+  /** Runs an already-guarded SELECT. */
+  query(sql: string): Promise<QueryOutput>;
+}
+
 const quoteIdent = (s: string) => `"${s.replace(/"/g, '""')}"`;
 
 function cell(value: unknown): unknown {
@@ -38,7 +48,7 @@ function cell(value: unknown): unknown {
   return value;
 }
 
-export class ReadOnlyDb {
+export class ReadOnlyDb implements Database {
   private client: pg.Client | null = null;
   private readonly redactMatchers: Array<(qualified: string) => boolean>;
 

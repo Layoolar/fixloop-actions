@@ -30,6 +30,7 @@ export function payload(over: Partial<TaskPayload> = {}): TaskPayload {
     task: { id: "cmtask000000001", type: "investigate", mode: "investigate", attempt: 1, baseBranch: "main" },
     repository: { fullName: "acme/api", defaultBranch: "main" },
     otherRepositories: [{ fullName: "acme/web", description: "frontend" }],
+    system: null,
     issue: { id: "iss1", url: "https://app/issues/iss1", summary: "Order missing", category: "question", severity: "medium" },
     conversation: {
       untrusted: true,

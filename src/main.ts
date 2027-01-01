@@ -11,6 +11,7 @@ import { PRODUCT } from "./product.js";
 import { redact } from "./redact.js";
 import { BUILTIN_PROTECTED_PATHS, loadRepoConfig, RepoConfigError } from "./repo-config.js";
 import { Reporter } from "./reporter.js";
+import { checkoutSystem, systemProtectedPaths, type SystemCheckout } from "./system.js";
 
 // Entry point (Plan §8.4): inputs -> OIDC exchange -> task -> agent -> result.
 
@@ -37,7 +38,20 @@ async function defaultRunTask(payload: TaskPayload, ctx: TaskContext): Promise<R
     if (err instanceof RepoConfigError) return { attempt, outcome: "failed", failure: { category: "invalid_input", summary: err.message } };
     throw err;
   }
-  const guard = new PathGuard(workspace, { writeProtected: [...BUILTIN_PROTECTED_PATHS, ...config.protected_paths] });
+  const guard = new PathGuard(workspace, { writeProtected: [...BUILTIN_PROTECTED_PATHS, ...config.protected_paths, ...systemProtectedPaths()] });
+
+  // Hub mode: the system's other repos, before secret files are set aside (theirs are too).
+  let checkouts: SystemCheckout[] = [];
+  if (payload.system?.hub && payload.task.type !== "connection_test") {
+    if (!inputs.hubToken) {
+      reporter.event("warning", "This repo is in a system with hub access, but hub-token is empty: only this repo is readable. Run `npx fixloop hub-app` or add FIXLOOP_HUB_TOKEN.");
+    } else {
+      const out = await checkoutSystem(workspace, inputs.hubToken, payload.system);
+      checkouts = out.cloned;
+      if (out.cloned.length) reporter.event("progress", `Checked out ${out.cloned.length} other repo(s) of ${payload.system.name}`);
+      for (const f of out.failed) reporter.event("warning", `Could not check out ${f.fullName}: ${f.error}`);
+    }
+  }
 
   // Secret-looking files leave the checkout while the agent runs, so no tool can surface them.
   const stash = join(process.env.RUNNER_TEMP ?? dirname(workspace), `fixloop-stash-${payload.task.id}-${attempt}`);
@@ -46,7 +60,7 @@ async function defaultRunTask(payload: TaskPayload, ctx: TaskContext): Promise<R
   try {
     switch (payload.task.type) {
       case "investigate":
-        return await runInvestigate(payload, { workspace, auth: inputs.modelAuth, databaseUrl: inputs.databaseUrl, config, guard, reporter });
+        return await runInvestigate(payload, { workspace, auth: inputs.modelAuth, databaseUrl: inputs.databaseUrl, databases: inputs.databases, logSecrets: inputs.logSecrets, checkouts, config, guard, reporter });
       case "connection_test":
         return await runConnectionTest(payload, { workspace, auth: inputs.modelAuth, databaseUrl: inputs.databaseUrl, config, guard });
       case "fix":
@@ -54,6 +68,8 @@ async function defaultRunTask(payload: TaskPayload, ctx: TaskContext): Promise<R
           workspace,
           auth: inputs.modelAuth,
           githubToken: inputs.githubToken,
+          hubToken: inputs.hubToken,
+          checkouts,
           config,
           guard,
           reporter,

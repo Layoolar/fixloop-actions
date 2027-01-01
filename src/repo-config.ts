@@ -21,6 +21,17 @@ export const BUILTIN_PROTECTED_PATHS = [
 ];
 
 const ident = z.string().regex(/^[A-Za-z_][A-Za-z0-9_$]*$/, "must be a plain SQL identifier");
+const tableName = z.string().regex(/^([A-Za-z_][A-Za-z0-9_$]*\.)?[A-Za-z_][A-Za-z0-9_$]*$/);
+const slug = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,99}$/i, "must be a slug");
+const columnRule = z.string().regex(/^(\*|[A-Za-z_][A-Za-z0-9_$]*)\.(\*|[A-Za-z_][A-Za-z0-9_$]*)$/);
+// Rules for one of a system's extra databases (by its name). Anything left out comes from `database`.
+const namedDatabase = z
+  .object({
+    schemas: z.array(ident).min(1).max(20).optional(),
+    allowed_tables: z.array(tableName).max(500).optional(),
+    redact_columns: z.array(columnRule).max(500).optional(),
+  })
+  .strict();
 
 export const repoConfigSchema = z
   .object({
@@ -33,14 +44,54 @@ export const repoConfigSchema = z
     database: z
       .object({
         schemas: z.array(ident).min(1).max(20).default(["public"]),
-        allowed_tables: z.array(z.string().regex(/^([A-Za-z_][A-Za-z0-9_$]*\.)?[A-Za-z_][A-Za-z0-9_$]*$/)).max(500).default([]),
-        redact_columns: z.array(z.string().regex(/^(\*|[A-Za-z_][A-Za-z0-9_$]*)\.(\*|[A-Za-z_][A-Za-z0-9_$]*)$/)).max(500).default([]),
+        allowed_tables: z.array(tableName).max(500).default([]),
+        redact_columns: z.array(columnRule).max(500).default([]),
         row_limit: z.number().int().min(1).max(200).default(50),
         statement_timeout_ms: z.number().int().min(100).max(30000).default(5000),
       })
       .strict()
       .prefault({}),
+    /** More folders or files with runbooks and support docs (docs/runbooks, runbooks, docs/support and .fixloop/knowledge are always looked at). */
+    knowledge: z.array(z.string().min(1).max(300).regex(/^[^/][^]*$/, "must be a path inside the repository")).max(20).default([]),
+    /** Per-database rules for a system's extra databases, e.g. databases.risk.redact_columns. */
+    databases: z.record(z.string().regex(/^[a-z][a-z0-9_]{0,30}$/), namedDatabase).default({}),
     share_query_results: z.boolean().default(false),
+    /** Read-only log and error sources for investigations (keys come from the log-secrets input). */
+    logs: z
+      .object({
+        lookback_hours: z.number().int().min(1).max(168).default(24),
+        sentry: z
+          .object({
+            org: slug,
+            projects: z.array(slug).max(20).default([]),
+            url: z.string().url().startsWith("https://").default("https://sentry.io"),
+          })
+          .strict()
+          .optional(),
+        datadog: z
+          .object({
+            site: z.enum(["datadoghq.com", "us3.datadoghq.com", "us5.datadoghq.com", "datadoghq.eu", "ap1.datadoghq.com", "ddog-gov.com"]).default("datadoghq.com"),
+            query: z.string().max(300).default(""),
+          })
+          .strict()
+          .optional(),
+        cloudwatch: z
+          .object({
+            region: z.string().regex(/^[a-z]{2}(-[a-z]+)+-\d$/, "must be an AWS region like eu-west-1"),
+            log_groups: z.array(z.string().min(1).max(512)).min(1).max(10),
+          })
+          .strict()
+          .optional(),
+        loki: z
+          .object({
+            url: z.string().url().startsWith("https://"),
+            selector: z.string().min(2).max(300).regex(/^\{.*\}$/, "must be a LogQL stream selector like {app=\"api\"}"),
+          })
+          .strict()
+          .optional(),
+      })
+      .strict()
+      .prefault({}),
   })
   .strict();
 

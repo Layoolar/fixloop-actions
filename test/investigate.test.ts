@@ -8,6 +8,7 @@ import { PathGuard } from "../src/guards/paths.js";
 import { buildInvestigatePrompt, enforceEvidence, fitToSize, runInvestigate } from "../src/modes/investigate.js";
 import { investigationModelOutput } from "../src/contract.js";
 import { repoConfigSchema } from "../src/repo-config.js";
+import { findKnowledgeFiles } from "../src/knowledge.js";
 import { Reporter } from "../src/reporter.js";
 import type { ReadOnlyDb } from "../src/sql/database.js";
 import { SqlToolbox } from "../src/tools/sql-tools.js";
@@ -128,6 +129,22 @@ describe("runInvestigate", () => {
     expect(seen.prompt).toContain("No database is configured");
   });
 
+  it("passes who-is-this candidates and the held reply through, redacted and capped", async () => {
+    const identity = {
+      candidates: [1, 2, 3, 4].map((n) => ({ customer_ref: `cus_${n}`, name: n === 1 ? "Ada Demo" : null, reason: "owns order 1234" })),
+      draft_if_verified: "Hi Ada, order 1234 shipped. Key sk-ant-abcdefghijklmnop",
+    };
+    const run = (out: Record<string, unknown>) =>
+      runInvestigate(payload(), { workspace: ws, auth: { kind: "api_key", value: "sk-ant-test-123456" }, databaseUrl: "", config: cfg, guard: new PathGuard(ws), reporter, queryImpl: fakeQuery([success(out)]) });
+    const res = (await run({ ...goodOutput, identity })) as { result: { identity: { candidates: unknown[]; draft_if_verified: string } } };
+    expect(res.result.identity.candidates).toHaveLength(3);
+    expect(res.result.identity.draft_if_verified).toMatch(/^Hi Ada, order 1234 shipped/);
+    expect(res.result.identity.draft_if_verified).not.toContain("abcdefghijklmnop");
+    // Missing (older API) or empty: null.
+    expect(((await run(goodOutput)) as { result: { identity: unknown } }).result.identity).toBeNull();
+    expect(((await run({ ...goodOutput, identity: { candidates: [], draft_if_verified: "x" } })) as { result: { identity: unknown } }).result.identity).toBeNull();
+  });
+
   it("invalid model output -> needs_review", async () => {
     const res = await runInvestigate(payload(), {
       workspace: ws,
@@ -169,5 +186,49 @@ describe("runInvestigate", () => {
     });
     expect(res).toMatchObject({ outcome: "failed", failure: { category: "database_error" } });
     expect(JSON.stringify(res)).not.toContain("topsecret");
+  });
+  it("each named database gets its own schemas and redaction from .fixloop.yml; the rest fall back to database", async () => {
+    const seen: Array<{ url: string; rules?: { schemas: string[]; redactColumns: string[] } }> = [];
+    const config = repoConfigSchema.parse({
+      database: { redact_columns: ["*.email"] },
+      databases: { risk: { schemas: ["scoring"], redact_columns: ["scores.reason"] } },
+    });
+    const res = await runInvestigate(payload(), {
+      workspace: ws,
+      auth: { kind: "api_key", value: "k" },
+      databaseUrl: "postgres://ro:a@main:5432/app",
+      databases: [
+        { name: "risk", url: "postgres://ro:b@risk:5432/risk" },
+        { name: "accounts", url: "postgres://ro:c@acc:5432/acc" },
+      ],
+      config,
+      guard: new PathGuard(ws),
+      reporter,
+      dbFactory: (url, rules) => {
+        seen.push({ url, rules });
+        return new FakeDb() as unknown as ReadOnlyDb;
+      },
+      queryImpl: fakeQuery([success(goodOutput)]),
+    });
+    expect(res.outcome).not.toBe("failed");
+    expect(seen).toEqual([
+      { url: "postgres://ro:a@main:5432/app", rules: { schemas: ["public"], redactColumns: ["*.email"] } },
+      { url: "postgres://ro:b@risk:5432/risk", rules: { schemas: ["scoring"], redactColumns: ["scores.reason"] } },
+      { url: "postgres://ro:c@acc:5432/acc", rules: { schemas: ["public"], redactColumns: ["*.email"] } },
+    ]);
+    expect(() => repoConfigSchema.parse({ databases: { "Bad-Name": {} } })).toThrow();
+  });
+  it("lists the repo's runbooks for the agent; protected and non-doc files are left out", () => {
+    const d = mkdtempSync(join(tmpdir(), "fixloop-know-"));
+    for (const [p, c] of Object.entries({ "docs/runbooks/payouts.md": "x", "docs/runbooks/script.sh": "x", "ops/notes/refunds.md": "x", ".fixloop/knowledge/faq.txt": "x", "docs/runbooks/.env.md": "x" })) {
+      mkdirSync(join(d, p, ".."), { recursive: true });
+      writeFileSync(join(d, p), c);
+    }
+    const files = findKnowledgeFiles(d, ["ops/notes", "../outside"], (p) => p.includes(".env"));
+    expect(files).toEqual(["docs/runbooks/payouts.md", ".fixloop/knowledge/faq.txt", "ops/notes/refunds.md"]);
+    expect(buildInvestigatePrompt(payload(), true, [], [], files)).toContain("<knowledge_files>");
+    expect(repoConfigSchema.parse({ knowledge: ["ops/notes"] }).knowledge).toEqual(["ops/notes"]);
+    expect(() => repoConfigSchema.parse({ knowledge: ["/etc"] })).toThrow();
+    rmSync(d, { recursive: true, force: true });
   });
 });

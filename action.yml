@@ -23,15 +23,27 @@ inputs:
     required: false
     default: ""
   claude-code-oauth-token:
-    description: "Use your Claude subscription (Pro, Max, Team or Enterprise) instead of an API key: a token from `claude setup-token`, stored as a GitHub secret. Wins if both are set. Never logged."
+    description: "A Claude subscription token from `claude setup-token`, stored as a GitHub secret. Used only when anthropic-api-key is empty; using it in a paid product needs Anthropic's approval. Never logged."
     required: false
     default: ""
   database-url:
-    description: Read-only Postgres URL. Investigate mode only. Fix mode fails if this is set.
+    description: Read-only Postgres URL, or https://fixloop:<token>@host for a Fixloop connector (connector/README.md). Investigate mode only. Fix mode fails if this is set.
     required: false
     default: ""
   github-token:
     description: Token used to push the fix branch and open the PR. Fix mode only.
+    required: false
+    default: ""
+  hub-token:
+    description: "Hub mode: a token that reads (investigate) or changes (fix) the other repos of this repo's system. From your own GitHub App (actions/create-github-app-token) or a fine-grained token secret. Never logged."
+    required: false
+    default: ""
+  databases:
+    description: "A system's extra read-only databases, one per line as name=url, each url from a secret such as FIXLOOP_DB_ACCOUNTS. Investigate mode only. Never logged."
+    required: false
+    default: ""
+  log-secrets:
+    description: "Keys for read-only log and error search, one per line as NAME=value from your secrets: SENTRY_AUTH_TOKEN, DATADOG_API_KEY, DATADOG_APP_KEY, LOKI_TOKEN, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_SESSION_TOKEN. Which sources to use comes from logs in .fixloop.yml. Investigate mode only. Never logged."
     required: false
     default: ""
 
@@ -41,12 +53,29 @@ inputs:
 runs:
   using: composite
   steps:
-    - name: Install pinned Claude Code runtime
+    - name: Claude Code runtime version
+      id: runtime
       shell: bash
       run: |
         set -euo pipefail
-        VERSION="$(cat "$GITHUB_ACTION_PATH/runtime-version.txt")"
-        ARCH="$(node -p 'process.arch')"
+        echo "version=$(cat "$GITHUB_ACTION_PATH/runtime-version.txt")" >> "$GITHUB_OUTPUT"
+        echo "arch=$(node -p 'process.arch')" >> "$GITHUB_OUTPUT"
+
+    # Faster runs: the pinned runtime is cached per version and architecture, so later jobs skip the download.
+    - name: Cache Claude Code runtime
+      id: cache
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ github.action_path }}/runtime
+        key: fixloop-claude-runtime-${{ runner.os }}-${{ steps.runtime.outputs.arch }}-${{ steps.runtime.outputs.version }}
+
+    - name: Install pinned Claude Code runtime
+      if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        VERSION="${{ steps.runtime.outputs.version }}"
+        ARCH="${{ steps.runtime.outputs.arch }}"
         case "$ARCH" in
           x64|arm64) ;;
           *) echo "::error::Unsupported runner architecture: $ARCH"; exit 1 ;;
@@ -69,3 +98,6 @@ runs:
         FIXLOOP_CLAUDE_CODE_OAUTH_TOKEN: ${{ inputs.claude-code-oauth-token }}
         FIXLOOP_DATABASE_URL: ${{ inputs.database-url }}
         FIXLOOP_GITHUB_TOKEN: ${{ inputs.github-token }}
+        FIXLOOP_HUB_TOKEN: ${{ inputs.hub-token }}
+        FIXLOOP_DATABASES: ${{ inputs.databases }}
+        FIXLOOP_LOG_SECRETS: ${{ inputs.log-secrets }}

@@ -6,10 +6,13 @@
 #   <FIXLOOP_API_URL>     the Fixloop API URL shown on your Setup page
 #
 # Secrets (Settings -> Secrets and variables -> Actions):
-#   Claude, one of (if both are set, the subscription token is used):
-#     CLAUDE_CODE_OAUTH_TOKEN  your Claude subscription (Pro, Max, Team, Enterprise): run `claude setup-token`
-#     ANTHROPIC_API_KEY        an Anthropic API key (an organization secret works for every repo)
+#   Claude, one of (if both are set, the API key is used):
+#     CLAUDE_CODE_OAUTH_TOKEN  a Claude subscription (needs Anthropic's approval for a paid product): run `claude setup-token`
+#     ANTHROPIC_API_KEY        your Anthropic API key, the default (an organization secret works for every repo)
 #   FIXLOOP_DATABASE_URL   read-only Postgres URL, in the investigation-home repo only
+#   Optional log search (investigate jobs only, read-only keys; pick sources in .fixloop.yml "logs"):
+#     SENTRY_AUTH_TOKEN, DATADOG_API_KEY + DATADOG_APP_KEY, LOKI_TOKEN, FIXLOOP_AWS_ACCESS_KEY_ID + FIXLOOP_AWS_SECRET_ACCESS_KEY
+#   Optional variable FIXLOOP_RUNS_ON: your own runners, e.g. ["self-hosted","linux"] (`npx fixloop runner`). Default: GitHub's ubuntu-latest.
 name: Fixloop
 run-name: Fixloop ${{ inputs.mode }} ${{ inputs.task_id }}
 on:
@@ -39,7 +42,7 @@ concurrency:
 jobs:
   investigate:
     if: inputs.mode == 'investigate'
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.FIXLOOP_RUNS_ON || '"ubuntu-latest"') }}
     timeout-minutes: 20
     permissions:
       contents: read
@@ -57,10 +60,17 @@ jobs:
           anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
           claude-code-oauth-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           database-url: ${{ secrets.FIXLOOP_DATABASE_URL }}
+          log-secrets: |
+            SENTRY_AUTH_TOKEN=${{ secrets.SENTRY_AUTH_TOKEN }}
+            DATADOG_API_KEY=${{ secrets.DATADOG_API_KEY }}
+            DATADOG_APP_KEY=${{ secrets.DATADOG_APP_KEY }}
+            LOKI_TOKEN=${{ secrets.LOKI_TOKEN }}
+            AWS_ACCESS_KEY_ID=${{ secrets.FIXLOOP_AWS_ACCESS_KEY_ID }}
+            AWS_SECRET_ACCESS_KEY=${{ secrets.FIXLOOP_AWS_SECRET_ACCESS_KEY }}
 
   fix:
     if: inputs.mode == 'fix'
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(vars.FIXLOOP_RUNS_ON || '"ubuntu-latest"') }}
     timeout-minutes: 30
     permissions:
       contents: write
